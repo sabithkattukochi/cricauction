@@ -1,0 +1,437 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:cricket_registration/main.dart';
+import 'package:cricket_registration/models/player_model.dart';
+import 'package:cricket_registration/models/team_auction_model.dart';
+import 'package:cricket_registration/models/auction_display_settings.dart';
+import 'package:cricket_registration/models/squad_banner_settings.dart';
+import 'package:cricket_registration/models/tournament_model.dart';
+import 'package:cricket_registration/services/cloud_database_service.dart';
+import 'package:cricket_registration/services/pdf_generator_service.dart';
+import 'package:cricket_registration/services/player_storage_service.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('Player & Auction Storage Logic Tests', () {
+    test('Sl No calculation is 1-indexed and stable', () async {
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      expect(storage.players.isNotEmpty, isTrue);
+      final firstPlayer = storage.players.first;
+      expect(storage.getPlayerSlNo(firstPlayer), 1);
+    });
+
+    test('Add, edit, delete player updates storage correctly', () async {
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      final initialCount = storage.players.length;
+
+      // Add Player
+      final newPlayer = Player(
+        id: 'test_player_99',
+        name: 'Virender Sehwag',
+        place: 'Najafgarh',
+        phoneNumber: '9876543210',
+        club: 'Delhi Daredevils',
+        category: PlayingCategory.batter,
+        jerseySize: JerseySize.xl,
+        jerseyNumber: '44',
+      );
+
+      await storage.addPlayer(newPlayer);
+      expect(storage.players.length, initialCount + 1);
+      expect(storage.players.last.name, 'Virender Sehwag');
+      expect(storage.getPlayerSlNo(newPlayer), initialCount + 1);
+
+      // Edit Player
+      final updatedPlayer = newPlayer.copyWith(name: 'V. Sehwag', place: 'Delhi');
+      await storage.updatePlayer(updatedPlayer);
+      expect(storage.players.last.name, 'V. Sehwag');
+      expect(storage.players.last.place, 'Delhi');
+
+      // Delete Player
+      await storage.deletePlayer(newPlayer.id);
+      expect(storage.players.length, initialCount);
+    });
+
+    test('Auction Team purse and Max Bid Allowed formula calculation', () {
+      final team = AuctionTeam(
+        id: 'team_test',
+        name: 'Kochi Tuskers',
+        totalPurse: 100000.0,
+        requiredPlayers: 5,
+        minBasePrice: 1000.0,
+      );
+
+      // 0 players bought -> 5 slots remaining
+      // Max Bid = 100000 - ((5 - 1) * 1000) = 100000 - 4000 = 96000
+      expect(team.balance, 100000.0);
+      expect(team.slotsRemaining, 5);
+      expect(team.maxBidAllowed, 96000.0);
+
+      // Add 1 bought player at 20000
+      final player1 = Player(
+        id: 'p1',
+        name: 'Player 1',
+        place: 'Kochi',
+        phoneNumber: '1111111111',
+        category: PlayingCategory.allrounder,
+        jerseySize: JerseySize.large,
+        jerseyNumber: '7',
+      );
+
+      final updatedTeam = team.copyWith(
+        boughtPlayers: [
+          BoughtPlayerInfo(player: player1, bidAmount: 20000.0),
+        ],
+      );
+
+      // Balance = 80000, slots remaining = 4
+      // Max Bid = 80000 - ((4 - 1) * 1000) = 80000 - 3000 = 77000
+      expect(updatedTeam.balance, 80000.0);
+      expect(updatedTeam.slotsRemaining, 4);
+      expect(updatedTeam.maxBidAllowed, 77000.0);
+    });
+
+    test('Deleting team releases drafted players back to available pool', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      final availableBefore = storage.getAvailableAuctionPlayers().length;
+      final playerToDraft = storage.getAvailableAuctionPlayers().first;
+      final team = storage.teams.first;
+
+      // Sell player
+      await storage.sellPlayerToTeam(
+        teamId: team.id,
+        player: playerToDraft,
+        bidPrice: 5000.0,
+      );
+
+      expect(storage.isPlayerSold(playerToDraft.id), isTrue);
+      expect(storage.getAvailableAuctionPlayers().length, availableBefore - 1);
+
+      // Delete the team
+      await storage.deleteAuctionTeam(team.id);
+
+      // Player should be back in available pool
+      expect(storage.isPlayerSold(playerToDraft.id), isFalse);
+      expect(storage.getAvailableAuctionPlayers().length, availableBefore);
+    });
+
+    test('Unsold players can be marked and re-entered to pool', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      // Add a fresh player to ensure they are in available pool
+      final testP = Player(
+        id: 'unsold_test_p',
+        name: 'Test Unsold',
+        place: 'Kollam',
+        phoneNumber: '9999999999',
+        category: PlayingCategory.bowler,
+        jerseySize: JerseySize.medium,
+        jerseyNumber: '11',
+      );
+      await storage.addPlayer(testP);
+
+      expect(storage.isPlayerUnsold(testP.id), isFalse);
+      expect(storage.getAvailableAuctionPlayers().any((p) => p.id == testP.id), isTrue);
+
+      await storage.markPlayerUnsold(testP.id);
+      expect(storage.isPlayerUnsold(testP.id), isTrue);
+      expect(storage.getAvailableAuctionPlayers().any((p) => p.id == testP.id), isFalse);
+
+      await storage.reEnterPlayerToPool(testP.id);
+      expect(storage.isPlayerUnsold(testP.id), isFalse);
+      expect(storage.getAvailableAuctionPlayers().any((p) => p.id == testP.id), isTrue);
+    });
+
+    test('Auction inclusion/exclusion toggle and bulk selection', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      expect(storage.players.isNotEmpty, isTrue);
+      final p1 = storage.players[0];
+      final p2 = storage.players[1];
+
+      // Initially all players are included
+      expect(storage.isPlayerIncludedInAuction(p1.id), isTrue);
+      expect(storage.isPlayerIncludedInAuction(p2.id), isTrue);
+      expect(storage.isPlayerExcludedFromAuction(p1.id), isFalse);
+
+      // Exclude p1
+      await storage.setPlayerAuctionInclusion(p1.id, false);
+      expect(storage.isPlayerIncludedInAuction(p1.id), isFalse);
+      expect(storage.isPlayerExcludedFromAuction(p1.id), isTrue);
+      expect(storage.getAvailableAuctionPlayers().any((p) => p.id == p1.id), isFalse);
+      expect(storage.getExcludedAuctionPlayers().any((p) => p.id == p1.id), isTrue);
+
+      // Toggle p1 back to included
+      await storage.togglePlayerAuctionInclusion(p1.id);
+      expect(storage.isPlayerIncludedInAuction(p1.id), isTrue);
+      expect(storage.getAvailableAuctionPlayers().any((p) => p.id == p1.id), isTrue);
+
+      // Bulk exclusion: Unselect all
+      await storage.setAllPlayersAuctionInclusion(false);
+      expect(storage.getAvailableAuctionPlayers().isEmpty, isTrue);
+      expect(storage.totalIncludedAuctionPlayersCount, 0);
+
+      // Bulk inclusion: Select all
+      await storage.setAllPlayersAuctionInclusion(true);
+      expect(storage.getAvailableAuctionPlayers().length, storage.players.length);
+      expect(storage.totalIncludedAuctionPlayersCount, storage.players.length);
+    });
+
+    test('PostSpinDisplaySettings model serialization and storage persistence', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      // Default settings check
+      final defaults = storage.displaySettings;
+      expect(defaults.showPhoto, isTrue);
+      expect(defaults.showSlNo, isTrue);
+      expect(defaults.showName, isTrue);
+      expect(defaults.showCategory, isTrue);
+      expect(defaults.showPlace, isTrue);
+      expect(defaults.showJerseyNumber, isTrue);
+      expect(defaults.showClub, isTrue);
+      expect(defaults.showJerseySize, isTrue);
+      expect(defaults.showPhoneNumber, isFalse);
+
+      // Customize settings
+      final customized = defaults.copyWith(
+        showPhoto: false,
+        showPhoneNumber: true,
+        showJerseySize: false,
+      );
+
+      await storage.updateDisplaySettings(customized);
+      expect(storage.displaySettings.showPhoto, isFalse);
+      expect(storage.displaySettings.showPhoneNumber, isTrue);
+      expect(storage.displaySettings.showJerseySize, isFalse);
+      expect(storage.displaySettings.showName, isTrue);
+
+      // Test JSON round-trip
+      final jsonStr = customized.toJson();
+      final fromJson = PostSpinDisplaySettings.fromJson(jsonStr);
+      expect(fromJson.showPhoto, isFalse);
+      expect(fromJson.showPhoneNumber, isTrue);
+      expect(fromJson.showJerseySize, isFalse);
+      expect(fromJson.showPlace, isTrue);
+    });
+
+    test('Admin PIN authentication, session, and changing PIN logic', () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      // Initially not logged in as admin
+      expect(storage.isAdminLoggedIn, isFalse);
+      expect(storage.adminPin, '1234');
+
+      // Wrong PIN fails
+      final wrongLogin = await storage.loginAdmin('9999');
+      expect(wrongLogin, isFalse);
+      expect(storage.isAdminLoggedIn, isFalse);
+
+      // Correct PIN succeeds
+      final correctLogin = await storage.loginAdmin('1234');
+      expect(correctLogin, isTrue);
+      expect(storage.isAdminLoggedIn, isTrue);
+
+      // Change PIN with wrong current PIN fails
+      final failedChange = await storage.changeAdminPin('0000', '5678');
+      expect(failedChange, isFalse);
+      expect(storage.adminPin, '1234');
+
+      // Change PIN with valid current PIN succeeds
+      final successfulChange = await storage.changeAdminPin('1234', '5678');
+      expect(successfulChange, isTrue);
+      expect(storage.adminPin, '5678');
+
+      // Logout Admin
+      await storage.logoutAdmin();
+      expect(storage.isAdminLoggedIn, isFalse);
+
+      // Old PIN no longer works
+      expect(await storage.loginAdmin('1234'), isFalse);
+      // New PIN works
+      expect(await storage.loginAdmin('5678'), isTrue);
+    });
+
+    test('SquadBannerDisplaySettings and Team Squad PDF generation', () async {
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      const defaultSettings = SquadBannerDisplaySettings();
+      expect(defaultSettings.showPhoto, isTrue);
+      expect(defaultSettings.showSoldAmount, isTrue);
+      expect(defaultSettings.showPlace, isTrue);
+      expect(defaultSettings.showCategory, isTrue);
+      expect(defaultSettings.themeStyle, 'classic_green');
+
+      final customSettings = defaultSettings.copyWith(
+        showPlace: false,
+        themeStyle: 'golden_dark',
+      );
+      expect(customSettings.showPlace, isFalse);
+      expect(customSettings.themeStyle, 'golden_dark');
+
+      final jsonStr = customSettings.toJson();
+      final roundTrip = SquadBannerDisplaySettings.fromJson(jsonStr);
+      expect(roundTrip.showPlace, isFalse);
+      expect(roundTrip.themeStyle, 'golden_dark');
+      expect(roundTrip.showSoldAmount, isTrue);
+
+      // Verify PDF Generation
+      final team = storage.teams.first;
+      final pdfBytes = PdfGeneratorService.generateTeamSquadPdf(
+        tournament: storage.tournament,
+        team: team,
+        settings: customSettings,
+      );
+
+      expect(pdfBytes.isNotEmpty, isTrue);
+      final pdfHeader = String.fromCharCodes(pdfBytes.sublist(0, 8));
+      expect(pdfHeader.startsWith('%PDF-1.4'), isTrue);
+    });
+
+    test('Google Database Cloud Service configuration and payload', () {
+      final service = CloudDatabaseService();
+      expect(service.isConfigured, isFalse);
+
+      final config = const CloudSyncConfig(
+        databaseUrl: 'https://test-cricket-default-rtdb.firebaseio.com',
+        tournamentRoomId: 'ipl_2026',
+        autoSyncEnabled: true,
+      );
+      expect(config.isConfigured, isTrue);
+
+      final spectatorUrl = service.getPublicSpectatorUrl(currentOrigin: 'https://cricket.app');
+      expect(spectatorUrl, contains('https://cricket.app/?mode=spectator&room='));
+
+      // Test payload serialization
+      final payload = CloudAuctionPayload(
+        tournament: storageTestTournament(),
+        players: [],
+        teams: AuctionTeam.defaultTeams(),
+        unsoldPlayerIds: ['p1'],
+        excludedPlayerIds: ['p2'],
+      );
+
+      final map = payload.toMap();
+      final fromMap = CloudAuctionPayload.fromMap(map);
+      expect(fromMap.tournament.name, payload.tournament.name);
+      expect(fromMap.teams.length, payload.teams.length);
+      expect(fromMap.unsoldPlayerIds, ['p1']);
+      expect(fromMap.excludedPlayerIds, ['p2']);
+    });
+  });
+
+  group('UI Smoke & Navigation Tests', () {
+    testWidgets('Public Player View: Loads only Player Registration with Admin Login button', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const CricketTournamentApp(startAsAdmin: false));
+      await tester.pumpAndSettle();
+
+      // Tournament header
+      expect(find.text('Kerala Cricket Championship 2026'), findsWidgets);
+      expect(find.text('Player Registration Portal'), findsWidgets);
+
+      // Admin Login button is present in App Bar
+      expect(find.text('Admin Login'), findsWidgets);
+      expect(find.text('Live Auction & Squads'), findsWidgets);
+
+      // Auction Wheel and Squad Roster navigation tabs are hidden from public players
+      expect(find.text('Squad Roster'), findsNothing);
+      expect(find.text('Auction Wheel'), findsNothing);
+
+      // Player registration form elements are visible
+      expect(find.text('Player Full Name *'), findsWidgets);
+      expect(find.text('Player Place / City *'), findsWidgets);
+      expect(find.text('COMPLETE REGISTRATION'), findsWidgets);
+    });
+
+    testWidgets('Admin View: Loads full suite with Roster, Auction Wheel, and Team Squads tabs', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const CricketTournamentApp(startAsAdmin: true));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kerala Cricket Championship 2026'), findsWidgets);
+      expect(find.text('ADMIN'), findsWidgets);
+      expect(find.text('Registration'), findsWidgets);
+      expect(find.text('Squad Roster'), findsWidgets);
+      expect(find.text('Auction Wheel'), findsWidgets);
+      expect(find.text('Team Squads'), findsWidgets);
+
+      // Navigate to Squad Roster
+      await tester.tap(find.text('Squad Roster'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Squad Roster'), findsWidgets);
+      expect(find.byIcon(Icons.share_outlined), findsWidgets);
+      expect(find.byIcon(Icons.analytics_outlined), findsWidgets);
+
+      // Navigate to Auction Wheel
+      await tester.tap(find.text('Auction Wheel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cricket Auction Spinning Wheel'), findsWidgets);
+      expect(find.text('MANUAL'), findsWidgets);
+
+      // Navigate to Team Squads
+      await tester.tap(find.text('Team Squads'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Team Squads & Banners'), findsWidgets);
+      expect(find.text('Download Banner Image'), findsWidgets);
+      expect(find.text('Download Squad PDF'), findsWidgets);
+      expect(find.text('WhatsApp Roster'), findsWidgets);
+    });
+
+    testWidgets('Spectator Mode: Loads non-editable stream with Team Squads as home', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(const CricketTournamentApp(startAsSpectator: true));
+      await tester.pumpAndSettle();
+
+      // Spectator banner and read-only title
+      expect(find.text('Live Spectator Stream • Read-Only'), findsWidgets);
+      expect(find.text('SPECTATOR LIVE VIEW • OFFICIAL READ-ONLY SQUAD FEED'), findsWidgets);
+
+      // Admin button is absent
+      expect(find.text('Admin Login'), findsNothing);
+      expect(find.text('ADMIN'), findsNothing);
+
+      // Team Squads banner tools are available to viewers
+      expect(find.text('Download Banner Image'), findsWidgets);
+      expect(find.text('Download Squad PDF'), findsWidgets);
+      expect(find.text('WhatsApp Roster'), findsWidgets);
+
+      // Can navigate to Live Auction in read-only mode
+      await tester.tap(find.text('Live Auction'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('LIVE SPECTATOR VIEW • NON-EDITABLE AUCTION STREAM'), findsWidgets);
+    });
+  });
+}
+
+TournamentInfo storageTestTournament() {
+  return TournamentInfo(
+    name: 'Test Cup',
+    venue: 'Test Ground',
+    startDate: DateTime(2026, 1, 1),
+    endDate: DateTime(2026, 1, 5),
+  );
+}
