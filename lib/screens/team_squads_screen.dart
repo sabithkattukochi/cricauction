@@ -470,7 +470,7 @@ class _TeamSquadsScreenState extends State<TeamSquadsScreen> {
   }
 
   void _copyPublicSpectatorLink() {
-    final spectatorUrl = widget.storage.cloudService.getPublicSpectatorUrl();
+    final spectatorUrl = widget.storage.getShareableSpectatorUrl(widget.storage.tournament.id);
     Clipboard.setData(ClipboardData(text: spectatorUrl));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

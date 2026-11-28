@@ -120,7 +120,7 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
 
   void _copySpectatorLink() {
     _saveCurrentConfig();
-    final url = widget.storage.cloudService.getPublicSpectatorUrl();
+    final url = widget.storage.getShareableSpectatorUrl(widget.storage.tournament.id);
     Clipboard.setData(ClipboardData(text: url));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

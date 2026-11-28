@@ -107,27 +107,58 @@ class MainTournamentHome extends StatefulWidget {
 class _MainTournamentHomeState extends State<MainTournamentHome> {
   int _currentIndex = 0;
   bool _isSpectatorMode = false;
-  final PlayerStorageService _storageService = PlayerStorageService();
+  late final PlayerStorageService _storageService;
   Timer? _liveSyncTimer;
+
+  static Map<String, String> extractUrlParameters() {
+    final Map<String, String> result = {};
+    if (!kIsWeb) return result;
+    try {
+      // 1. Regular query parameters before hash fragment
+      result.addAll(Uri.base.queryParameters);
+
+      // 2. Fragment query parameters (e.g. #/?tournament=... or #?tournament=...)
+      final fragment = Uri.base.fragment;
+      if (fragment.isNotEmpty) {
+        final qIndex = fragment.indexOf('?');
+        if (qIndex != -1 && qIndex < fragment.length - 1) {
+          final queryStr = fragment.substring(qIndex + 1);
+          final dummy = Uri.parse('http://dummy/?$queryStr');
+          dummy.queryParameters.forEach((key, value) {
+            result.putIfAbsent(key, () => value);
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error extracting URL params: $e');
+    }
+    return result;
+  }
 
   @override
   void initState() {
     super.initState();
+    final urlParams = extractUrlParameters();
+    final urlTournamentId = urlParams['tournament'] ?? urlParams['t'];
+
+    _storageService = PlayerStorageService(initialTournamentIdFromUrl: urlTournamentId);
+
     if (widget.startAsAdmin != null) {
       _storageService.setAdminLoggedInForTesting(widget.startAsAdmin!);
     }
     if (widget.startAsSpectator != null) {
       _isSpectatorMode = widget.startAsSpectator!;
     } else {
-      _isSpectatorMode = _checkUrlForSpectator();
+      _isSpectatorMode = _checkUrlForSpectator(urlParams);
     }
-    _checkUrlForTournament();
+
+    _applyUrlParameters(urlParams);
     _startLiveSyncTimer();
   }
 
   void _startLiveSyncTimer() {
     _liveSyncTimer?.cancel();
-    // Periodically fetch live auction & squad data from Google Database
+    // Periodically fetch live auction & squad data from Google Database for the active tournament
     _liveSyncTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted) return;
       if (_storageService.cloudService.config.isConfigured && !_storageService.cloudService.isSyncing) {
@@ -142,51 +173,48 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
     super.dispose();
   }
 
-  void _checkUrlForTournament() {
+  void _applyUrlParameters(Map<String, String> query) {
     try {
-      if (kIsWeb) {
-        final query = Uri.base.queryParameters;
-        final tId = query['tournament'] ?? query['t'];
-        if (tId != null && tId.isNotEmpty) {
-          _storageService.switchTournament(tId);
-        }
+      if (!kIsWeb) return;
+      final tId = query['tournament'] ?? query['t'];
+      if (tId != null && tId.isNotEmpty) {
+        _storageService.switchTournament(tId);
+      }
 
-        // Auto-configure cloud sync from URL query parameters (db and room)
-        final dbUrl = query['db'];
-        final room = query['room'];
-        if (dbUrl != null && dbUrl.isNotEmpty) {
-          final targetRoom = (room != null && room.isNotEmpty) ? room : (tId ?? 'cricket_auction_live');
-          _storageService.cloudService.saveConfig(
-            _storageService.cloudService.config.copyWith(
-              databaseUrl: dbUrl,
-              tournamentRoomId: targetRoom,
-              autoSyncEnabled: true,
-            ),
-          ).then((_) {
-            _storageService.pullFromCloud();
-          });
-        } else if (_storageService.cloudService.config.isConfigured) {
-          _storageService.pullFromCloud();
-        }
+      // Auto-configure cloud sync from URL query parameters (db and room)
+      final dbUrl = query['db'];
+      final room = query['room'];
+      if (dbUrl != null && dbUrl.isNotEmpty) {
+        final targetRoom = (room != null && room.isNotEmpty)
+            ? room
+            : _storageService.getCloudRoomForTournament(tId ?? _storageService.tournament.id);
+        _storageService.cloudService.saveConfig(
+          _storageService.cloudService.config.copyWith(
+            databaseUrl: dbUrl,
+            tournamentRoomId: targetRoom,
+            autoSyncEnabled: true,
+          ),
+        ).then((_) {
+          _storageService.pullFromCloud(customUrl: dbUrl, customRoom: targetRoom, targetTournamentId: tId);
+        });
+      } else if (_storageService.cloudService.config.isConfigured) {
+        _storageService.pullFromCloud(targetTournamentId: tId);
       }
     } catch (e) {
-      debugPrint('Error inspecting tournament URL params: $e');
+      debugPrint('Error applying tournament URL params: $e');
     }
   }
 
-  bool _checkUrlForSpectator() {
+  bool _checkUrlForSpectator(Map<String, String> query) {
     try {
-      if (kIsWeb) {
-        final query = Uri.base.queryParameters;
-        final mode = query['mode']?.toLowerCase();
-        final view = query['view']?.toLowerCase();
-        final spectator = query['spectator']?.toLowerCase();
-        if (mode == 'spectator' || view == 'live' || view == 'squads' || spectator == 'true' || spectator == '1') {
-          return true;
-        }
+      final mode = query['mode']?.toLowerCase();
+      final view = query['view']?.toLowerCase();
+      final spectator = query['spectator']?.toLowerCase();
+      if (mode == 'spectator' || view == 'live' || view == 'squads' || spectator == 'true' || spectator == '1') {
+        return true;
       }
     } catch (e) {
-      debugPrint('Error inspecting URL params: $e');
+      debugPrint('Error inspecting spectator URL params: $e');
     }
     return false;
   }

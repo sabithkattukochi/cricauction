@@ -71,18 +71,18 @@ class PlayerStorageService extends ChangeNotifier {
 
   Future<void>? _loadDataFuture;
 
-  PlayerStorageService() {
-    loadData();
+  PlayerStorageService({String? initialTournamentIdFromUrl}) {
+    loadData(initialTournamentIdFromUrl: initialTournamentIdFromUrl);
   }
 
-  Future<void> loadData() {
-    _loadDataFuture ??= _internalLoadData().whenComplete(() {
+  Future<void> loadData({String? initialTournamentIdFromUrl}) {
+    _loadDataFuture ??= _internalLoadData(initialTournamentIdFromUrl: initialTournamentIdFromUrl).whenComplete(() {
       _loadDataFuture = null;
     });
     return _loadDataFuture!;
   }
 
-  Future<void> _internalLoadData() async {
+  Future<void> _internalLoadData({String? initialTournamentIdFromUrl}) async {
     _isLoading = true;
     notifyListeners();
 
@@ -152,8 +152,32 @@ class PlayerStorageService extends ChangeNotifier {
         if (legacyDisplay != null) {
           await prefs.setString(_displaySettingsKeyFor(_activeTournamentId), legacyDisplay);
         }
+      }
+
+      // Determine active tournament ID:
+      // Priority 1: Direct tournament ID from shared URL link
+      final urlTId = (initialTournamentIdFromUrl != null && initialTournamentIdFromUrl.trim().isNotEmpty)
+          ? initialTournamentIdFromUrl.trim()
+          : null;
+
+      if (urlTId != null) {
+        if (_tournaments.any((t) => t.id == urlTId)) {
+          _activeTournamentId = urlTId;
+        } else {
+          // New tournament link opened on a fresh device!
+          final provisional = TournamentInfo(
+            id: urlTId,
+            name: 'Tournament $urlTId',
+            venue: 'Tournament Arena',
+            startDate: DateTime.now(),
+            endDate: DateTime.now().add(const Duration(days: 3)),
+          );
+          _tournaments.add(provisional);
+          _activeTournamentId = urlTId;
+          await _saveTournamentsListToPrefs();
+        }
       } else {
-        // Load active tournament ID or default to first
+        // Priority 2: Stored active tournament from local preferences
         final storedActiveId = prefs.getString(_activeTournamentIdKey);
         if (storedActiveId != null && _tournaments.any((t) => t.id == storedActiveId)) {
           _activeTournamentId = storedActiveId;
@@ -242,10 +266,21 @@ class PlayerStorageService extends ChangeNotifier {
 
   /// Switches active tournament, saving current tournament data and loading target tournament data.
   Future<void> switchTournament(String tournamentId) async {
-    if (_tournaments.isEmpty) return;
-    if (_activeTournamentId == tournamentId) return;
+    await loadData();
+    if (_activeTournamentId == tournamentId && _tournaments.any((t) => t.id == tournamentId)) return;
+
     final targetExists = _tournaments.any((t) => t.id == tournamentId);
-    if (!targetExists) return;
+    if (!targetExists) {
+      final provisional = TournamentInfo(
+        id: tournamentId,
+        name: 'Tournament $tournamentId',
+        venue: 'Tournament Arena',
+        startDate: DateTime.now(),
+        endDate: DateTime.now().add(const Duration(days: 3)),
+      );
+      _tournaments.add(provisional);
+      await _saveTournamentsListToPrefs();
+    }
 
     // 1. Save current tournament's data
     await _saveCurrentTournamentData();
@@ -259,6 +294,11 @@ class PlayerStorageService extends ChangeNotifier {
     await _loadActiveTournamentData(prefs);
 
     notifyListeners();
+
+    // 4. If cloud sync is enabled, automatically pull latest data for this tournament
+    if (cloudService.config.isConfigured) {
+      pullFromCloud(targetTournamentId: tournamentId);
+    }
   }
 
   /// Creates a new tournament with its own isolated roster, teams, and auction state.
@@ -364,6 +404,11 @@ class PlayerStorageService extends ChangeNotifier {
     }
   }
 
+  /// Returns a clean cloud room ID scoped to the given tournament
+  String getCloudRoomForTournament(String tournamentId) {
+    return cloudService.getRoomIdForTournament(tournamentId);
+  }
+
   /// Generates a shareable URL directly linking to this tournament's registration form.
   String getShareableRegistrationUrl([String? tournamentId]) {
     final tId = tournamentId ?? _activeTournamentId;
@@ -376,7 +421,7 @@ class PlayerStorageService extends ChangeNotifier {
     var url = '$base/?tournament=$tId';
     if (cloudService.config.isConfigured) {
       final dbEnc = Uri.encodeComponent(cloudService.config.databaseUrl);
-      final roomEnc = Uri.encodeComponent(cloudService.config.tournamentRoomId);
+      final roomEnc = Uri.encodeComponent(getCloudRoomForTournament(tId));
       url += '&db=$dbEnc&room=$roomEnc';
     }
     return url;
@@ -394,7 +439,7 @@ class PlayerStorageService extends ChangeNotifier {
     var url = '$base/?tournament=$tId&mode=spectator';
     if (cloudService.config.isConfigured) {
       final dbEnc = Uri.encodeComponent(cloudService.config.databaseUrl);
-      final roomEnc = Uri.encodeComponent(cloudService.config.tournamentRoomId);
+      final roomEnc = Uri.encodeComponent(getCloudRoomForTournament(tId));
       url += '&db=$dbEnc&room=$roomEnc';
     }
     return url;
@@ -909,7 +954,10 @@ class PlayerStorageService extends ChangeNotifier {
       await _savePlayersToPrefs();
       notifyListeners();
       if (cloudService.config.isConfigured) {
-        cloudService.registerPlayerOnline(player);
+        cloudService.registerPlayerOnline(
+          player,
+          customRoom: getCloudRoomForTournament(_activeTournamentId),
+        );
         _triggerAutoSyncIfEnabled();
       }
       return true;
@@ -927,7 +975,10 @@ class PlayerStorageService extends ChangeNotifier {
         await _savePlayersToPrefs();
         notifyListeners();
         if (cloudService.config.isConfigured) {
-          cloudService.registerPlayerOnline(player);
+          cloudService.registerPlayerOnline(
+            player,
+            customRoom: getCloudRoomForTournament(_activeTournamentId),
+          );
           _triggerAutoSyncIfEnabled();
         }
         return true;
@@ -983,35 +1034,57 @@ class PlayerStorageService extends ChangeNotifier {
   }
 
   // --- GOOGLE DATABASE CLOUD SYNC ---
-  Future<bool> pushToCloud() async {
+  Future<bool> pushToCloud([String? targetTournamentId]) async {
+    final tId = targetTournamentId ?? _activeTournamentId;
+    final targetTourn = _tournaments.firstWhere((t) => t.id == tId, orElse: () => tournament);
     final payload = CloudAuctionPayload(
-      tournament: tournament,
+      tournament: targetTourn,
       players: _players,
       teams: _teams,
       unsoldPlayerIds: _unsoldPlayerIds,
       excludedPlayerIds: _excludedPlayerIds,
     );
-    return await cloudService.pushAuctionData(payload);
+    final room = getCloudRoomForTournament(tId);
+    return await cloudService.pushAuctionData(payload, customRoom: room);
   }
 
-  Future<bool> pullFromCloud({String? customUrl, String? customRoom}) async {
-    final payload = await cloudService.pullAuctionData(customUrl: customUrl, customRoom: customRoom);
+  Future<bool> pullFromCloud({String? customUrl, String? customRoom, String? targetTournamentId}) async {
+    final tId = targetTournamentId ?? _activeTournamentId;
+    final room = customRoom ?? getCloudRoomForTournament(tId);
+    final payload = await cloudService.pullAuctionData(customUrl: customUrl, customRoom: room);
     if (payload != null) {
-      // 1. Merge online players so new registrations are absorbed safely
-      final existingMap = {for (var p in _players) p.id: p};
-      for (final cp in payload.players) {
-        existingMap[cp.id] = cp;
+      // 1. Update/Add tournament in master list
+      final idx = _tournaments.indexWhere((t) => t.id == payload.tournament.id);
+      if (idx != -1) {
+        _tournaments[idx] = payload.tournament;
+      } else {
+        _tournaments.add(payload.tournament);
       }
-      _players = existingMap.values.toList();
-      await _savePlayersToPrefs();
+      await _saveTournamentsListToPrefs();
 
-      // 2. Synchronize teams, unsold pool and tournament state
-      if (!isAdminLoggedIn) {
-        await updateTournament(payload.tournament);
-        _teams = payload.teams;
-        _unsoldPlayerIds = payload.unsoldPlayerIds;
-        _excludedPlayerIds = payload.excludedPlayerIds;
-        await _saveCurrentTournamentData();
+      // 2. Synchronize data into storage
+      if (_activeTournamentId == payload.tournament.id) {
+        // Merge online players so new registrations are absorbed safely
+        final existingMap = {for (var p in _players) p.id: p};
+        for (final cp in payload.players) {
+          existingMap[cp.id] = cp;
+        }
+        _players = existingMap.values.toList();
+        await _savePlayersToPrefs();
+
+        if (!isAdminLoggedIn) {
+          _teams = payload.teams;
+          _unsoldPlayerIds = payload.unsoldPlayerIds;
+          _excludedPlayerIds = payload.excludedPlayerIds;
+          await _saveCurrentTournamentData();
+        }
+      } else {
+        // Save to target tournament's isolated keys without touching active tournament
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_playersKeyFor(payload.tournament.id), json.encode(payload.players.map((p) => p.toMap()).toList()));
+        await prefs.setString(_teamsKeyFor(payload.tournament.id), json.encode(payload.teams.map((t) => t.toMap()).toList()));
+        await prefs.setStringList(_unsoldKeyFor(payload.tournament.id), payload.unsoldPlayerIds);
+        await prefs.setStringList(_excludedKeyFor(payload.tournament.id), payload.excludedPlayerIds);
       }
 
       notifyListeners();

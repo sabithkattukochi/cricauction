@@ -513,13 +513,28 @@ void main() {
       expect(storage.players.any((p) => p.id == 'p_default_1'), isTrue);
       expect(storage.players.any((p) => p.id == 'p_kpl_1'), isFalse);
 
-      // Verify URL generators
+      // Verify URL generators include isolated cloud rooms when cloud is configured
+      await storage.cloudService.saveConfig(
+        storage.cloudService.config.copyWith(
+          databaseUrl: 'https://test-db.firebaseio.com',
+          tournamentRoomId: 'cric_live',
+        ),
+      );
+
       final regUrl = storage.getShareableRegistrationUrl(newTournament.id);
       expect(regUrl, contains('tournament=${newTournament.id}'));
+      expect(regUrl, contains('room=cric_live_${newTournament.id}'));
 
       final specUrl = storage.getShareableSpectatorUrl(newTournament.id);
       expect(specUrl, contains('tournament=${newTournament.id}'));
       expect(specUrl, contains('mode=spectator'));
+      expect(specUrl, contains('room=cric_live_${newTournament.id}'));
+
+      // Verify that initial tournament from URL parameter initializes storage on a fresh device
+      final freshStorage = PlayerStorageService(initialTournamentIdFromUrl: 't_shared_remote_88');
+      await freshStorage.loadData();
+      expect(freshStorage.activeTournamentId, 't_shared_remote_88');
+      expect(freshStorage.allTournaments.any((t) => t.id == 't_shared_remote_88'), isTrue);
 
       // Delete new tournament
       final deleted = await storage.deleteTournament(newTournament.id);
@@ -678,40 +693,40 @@ void main() {
       await storage.loadData();
 
       await storage.addAuctionTeam(
-        'Kochi Tuskers',
+        name: 'Unique Test Franchise',
         totalPurse: 150000,
         requiredPlayers: 15,
         minBasePrice: 2000,
         ownerName: 'Mukesh K',
         iconPlayer: 'S Sreesanth',
-        shortCode: 'KTK',
+        shortCode: 'UTF',
         colorHex: '#FF9933',
       );
 
-      final added = storage.teams.firstWhere((t) => t.name == 'Kochi Tuskers');
+      final added = storage.teams.firstWhere((t) => t.name == 'Unique Test Franchise');
       expect(added.ownerName, 'Mukesh K');
       expect(added.iconPlayer, 'S Sreesanth');
-      expect(added.shortCode, 'KTK');
+      expect(added.shortCode, 'UTF');
       expect(added.colorHex, '#FF9933');
 
       // Update team details
       await storage.updateTeamPurseSettings(
-        added.id,
-        teamName: 'Kochi Tuskers Kerala',
+        teamId: added.id,
+        name: 'Unique Test Franchise Kerala',
         totalPurse: 180000,
         requiredPlayers: 16,
         minBasePrice: 2500,
         ownerName: 'Kerala Cricket Group',
         iconPlayer: 'Sanju Samson',
-        shortCode: 'KTK-K',
+        shortCode: 'UTF-K',
         colorHex: '#008080',
       );
 
       final updated = storage.teams.firstWhere((t) => t.id == added.id);
-      expect(updated.name, 'Kochi Tuskers Kerala');
+      expect(updated.name, 'Unique Test Franchise Kerala');
       expect(updated.ownerName, 'Kerala Cricket Group');
       expect(updated.iconPlayer, 'Sanju Samson');
-      expect(updated.shortCode, 'KTK-K');
+      expect(updated.shortCode, 'UTF-K');
       expect(updated.colorHex, '#008080');
       expect(updated.totalPurse, 180000);
     });

@@ -216,8 +216,21 @@ class CloudDatabaseService extends ChangeNotifier {
     }
   }
 
+  /// Returns a clean, dedicated cloud room ID for a specific tournament.
+  /// This guarantees that multiple tournaments never overwrite or leak into each other in Firebase!
+  String getRoomIdForTournament(String tournamentId, {String? baseRoomId}) {
+    final base = (baseRoomId != null && baseRoomId.trim().isNotEmpty)
+        ? baseRoomId.trim()
+        : (_config.tournamentRoomId.trim().isNotEmpty ? _config.tournamentRoomId.trim() : 'cricket_auction_live');
+    final cleanTId = tournamentId.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    if (base.endsWith('_$cleanTId') || base == cleanTId) {
+      return base;
+    }
+    return '${base}_$cleanTId';
+  }
+
   /// Pushes the full auction snapshot to the Google Database
-  Future<bool> pushAuctionData(CloudAuctionPayload payload) async {
+  Future<bool> pushAuctionData(CloudAuctionPayload payload, {String? customRoom}) async {
     if (!_config.isConfigured) {
       _lastError = 'Google Database URL is not configured';
       notifyListeners();
@@ -229,7 +242,8 @@ class CloudDatabaseService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final endpoint = _normalizeFirebaseEndpoint(_config.databaseUrl, _config.tournamentRoomId);
+      final targetRoom = customRoom ?? getRoomIdForTournament(payload.tournament.id);
+      final endpoint = _normalizeFirebaseEndpoint(_config.databaseUrl, targetRoom);
       final uri = Uri.parse(endpoint);
 
       final bodyJson = json.encode(payload.toMap());
@@ -301,10 +315,11 @@ class CloudDatabaseService extends ChangeNotifier {
   }
 
   /// Uploads or updates an individual player in the cloud database immediately
-  Future<bool> registerPlayerOnline(Player player) async {
+  Future<bool> registerPlayerOnline(Player player, {String? customRoom}) async {
     if (!_config.isConfigured) return false;
     try {
-      final endpoint = _normalizeFirebaseEndpoint(_config.databaseUrl, _config.tournamentRoomId);
+      final targetRoom = customRoom ?? _config.tournamentRoomId;
+      final endpoint = _normalizeFirebaseEndpoint(_config.databaseUrl, targetRoom);
       final baseUrl = endpoint.endsWith('.json') ? endpoint.substring(0, endpoint.length - 5) : endpoint;
       final playerEndpoint = '$baseUrl/players/${player.id}.json';
       final uri = Uri.parse(playerEndpoint);
@@ -323,15 +338,18 @@ class CloudDatabaseService extends ChangeNotifier {
   }
 
   /// Generates the public shareable link for spectators
-  String getPublicSpectatorUrl({String? currentOrigin}) {
+  String getPublicSpectatorUrl({String? currentOrigin, String? tournamentId}) {
     final base = (currentOrigin != null && currentOrigin.isNotEmpty)
         ? currentOrigin
         : (kIsWeb ? Uri.base.origin : 'http://localhost:8080');
-    final room = _config.tournamentRoomId;
+    final room = tournamentId != null
+        ? getRoomIdForTournament(tournamentId)
+        : _config.tournamentRoomId;
+    final tParam = tournamentId != null ? '&tournament=$tournamentId' : '';
     if (_config.isConfigured) {
       final dbEncoded = Uri.encodeComponent(_config.databaseUrl);
-      return '$base/?mode=spectator&room=$room&db=$dbEncoded';
+      return '$base/?mode=spectator$tParam&room=$room&db=$dbEncoded';
     }
-    return '$base/?mode=spectator&room=$room';
+    return '$base/?mode=spectator$tParam&room=$room';
   }
 }
