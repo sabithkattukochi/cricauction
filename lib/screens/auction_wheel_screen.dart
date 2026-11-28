@@ -11,6 +11,7 @@ import '../services/player_storage_service.dart';
 import '../widgets/admin_login_dialog.dart';
 import '../widgets/cloud_sync_dialog.dart';
 import '../widgets/cricket_jersey_widget.dart';
+import '../widgets/team_management_dialog.dart';
 import 'team_squads_screen.dart';
 
 enum WheelLabelStyle {
@@ -2574,7 +2575,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                             ),
                             icon: const Icon(Icons.add_rounded, size: 16),
                             label: const Text('Add Team'),
-                            onPressed: () => _showAddOrEditTeamDialog(),
+                            onPressed: () => TeamManagementDialog.show(context, widget.storage),
                           ),
                           const SizedBox(width: 8),
                         ],
@@ -2616,7 +2617,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                     icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blue),
                                     tooltip: 'Edit Team & Logo',
                                     visualDensity: VisualDensity.compact,
-                                    onPressed: () => _showAddOrEditTeamDialog(team: team),
+                                    onPressed: () => TeamManagementDialog.show(context, widget.storage, initialEditTeam: team),
                                   ),
                                   // Delete Team Button
                                   IconButton(

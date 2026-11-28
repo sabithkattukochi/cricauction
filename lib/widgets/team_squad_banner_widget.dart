@@ -172,6 +172,43 @@ class TeamSquadBannerWidget extends StatelessWidget {
                               'Squad Composition & Auction Portfolio',
                               style: TextStyle(color: subTextColor, fontSize: 12),
                             ),
+                            if ((team.ownerName != null && team.ownerName!.isNotEmpty) ||
+                                (team.iconPlayer != null && team.iconPlayer!.isNotEmpty))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (team.ownerName != null && team.ownerName!.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: accentGold.withValues(alpha: 0.15),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: accentGold.withValues(alpha: 0.4)),
+                                        ),
+                                        child: Text(
+                                          '👑 Owner: ${team.ownerName}',
+                                          style: TextStyle(color: accentGold, fontSize: 11, fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                    if (team.iconPlayer != null && team.iconPlayer!.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.deepOrange.withValues(alpha: 0.15),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: Colors.deepOrange.withValues(alpha: 0.4)),
+                                        ),
+                                        child: Text(
+                                          '⭐ Icon: ${team.iconPlayer}',
+                                          style: const TextStyle(color: Colors.deepOrange, fontSize: 11, fontWeight: FontWeight.bold),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                           ],
                         ),
                       ),

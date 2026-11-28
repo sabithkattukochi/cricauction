@@ -76,6 +76,10 @@ class AuctionTeam {
   final String id;
   final String name;
   final String? logoBase64;
+  final String? ownerName;
+  final String? iconPlayer;
+  final String? shortCode;
+  final String? colorHex;
   final double totalPurse;
   final int requiredPlayers;
   final double minBasePrice;
@@ -85,6 +89,10 @@ class AuctionTeam {
     required this.id,
     required this.name,
     this.logoBase64,
+    this.ownerName,
+    this.iconPlayer,
+    this.shortCode,
+    this.colorHex,
     this.totalPurse = 100000.0, // Default 1,00,000 pts
     this.requiredPlayers = 11,   // Default 11 players per squad
     this.minBasePrice = 1000.0,  // Default 1,000 min base price
@@ -125,15 +133,24 @@ class AuctionTeam {
     String? id,
     String? name,
     String? logoBase64,
+    String? ownerName,
+    String? iconPlayer,
+    String? shortCode,
+    String? colorHex,
     double? totalPurse,
     int? requiredPlayers,
     double? minBasePrice,
     List<BoughtPlayerInfo>? boughtPlayers,
+    bool clearLogo = false,
   }) {
     return AuctionTeam(
       id: id ?? this.id,
       name: name ?? this.name,
-      logoBase64: logoBase64 ?? this.logoBase64,
+      logoBase64: clearLogo ? null : (logoBase64 ?? this.logoBase64),
+      ownerName: ownerName ?? this.ownerName,
+      iconPlayer: iconPlayer ?? this.iconPlayer,
+      shortCode: shortCode ?? this.shortCode,
+      colorHex: colorHex ?? this.colorHex,
       totalPurse: totalPurse ?? this.totalPurse,
       requiredPlayers: requiredPlayers ?? this.requiredPlayers,
       minBasePrice: minBasePrice ?? this.minBasePrice,
@@ -146,6 +163,10 @@ class AuctionTeam {
       'id': id,
       'name': name,
       'logoBase64': logoBase64,
+      'ownerName': ownerName,
+      'iconPlayer': iconPlayer,
+      'shortCode': shortCode,
+      'colorHex': colorHex,
       'totalPurse': totalPurse,
       'requiredPlayers': requiredPlayers,
       'minBasePrice': minBasePrice,
@@ -158,6 +179,10 @@ class AuctionTeam {
       id: map['id'] ?? '',
       name: map['name'] ?? 'Team',
       logoBase64: map['logoBase64'],
+      ownerName: map['ownerName'],
+      iconPlayer: map['iconPlayer'],
+      shortCode: map['shortCode'],
+      colorHex: map['colorHex'],
       totalPurse: (map['totalPurse'] is num) ? (map['totalPurse'] as num).toDouble() : 100000.0,
       requiredPlayers: map['requiredPlayers'] ?? 11,
       minBasePrice: (map['minBasePrice'] is num) ? (map['minBasePrice'] as num).toDouble() : 1000.0,
@@ -173,10 +198,10 @@ class AuctionTeam {
 
   static List<AuctionTeam> defaultTeams() {
     return [
-      AuctionTeam(id: 'team_1', name: 'Kochi Tuskers', totalPurse: 100000.0, requiredPlayers: 11, minBasePrice: 1000.0),
-      AuctionTeam(id: 'team_2', name: 'Calicut Royals', totalPurse: 100000.0, requiredPlayers: 11, minBasePrice: 1000.0),
-      AuctionTeam(id: 'team_3', name: 'Trivandrum Strikers', totalPurse: 100000.0, requiredPlayers: 11, minBasePrice: 1000.0),
-      AuctionTeam(id: 'team_4', name: 'Malabar Super Kings', totalPurse: 100000.0, requiredPlayers: 11, minBasePrice: 1000.0),
+      AuctionTeam(id: 'team_1', name: 'Kochi Tuskers', ownerName: 'IndiCommandos', iconPlayer: 'Icon Batter', shortCode: 'KT', totalPurse: 100000.0, requiredPlayers: 11, minBasePrice: 1000.0),
+      AuctionTeam(id: 'team_2', name: 'Calicut Royals', ownerName: 'Malabar Ventures', iconPlayer: 'Icon Bowler', shortCode: 'CR', totalPurse: 100000.0, requiredPlayers: 11, minBasePrice: 1000.0),
+      AuctionTeam(id: 'team_3', name: 'Trivandrum Strikers', ownerName: 'Capital Sports', iconPlayer: 'Icon Allrounder', shortCode: 'TS', totalPurse: 100000.0, requiredPlayers: 11, minBasePrice: 1000.0),
+      AuctionTeam(id: 'team_4', name: 'Malabar Super Kings', ownerName: 'Super Kings Cricket', iconPlayer: 'Icon WK', shortCode: 'MSK', totalPurse: 100000.0, requiredPlayers: 11, minBasePrice: 1000.0),
     ];
   }
 }

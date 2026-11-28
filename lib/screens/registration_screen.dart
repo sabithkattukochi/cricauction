@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/player_model.dart';
 import '../services/contact_launcher_service.dart';
 import '../services/player_storage_service.dart';
+import '../widgets/image_crop_adjust_dialog.dart';
 import '../widgets/player_id_card_dialog.dart';
 import '../widgets/tournament_manager_dialog.dart';
 
@@ -82,26 +83,38 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     try {
       final XFile? pickedFile = await _picker.pickImage(
         source: source,
-        maxWidth: 600,
-        maxHeight: 600,
-        imageQuality: 85,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 90,
       );
 
       if (pickedFile != null) {
-        final Uint8List bytes = await pickedFile.readAsBytes();
-        setState(() {
-          _photoBase64 = base64Encode(bytes);
-        });
+        final Uint8List rawBytes = await pickedFile.readAsBytes();
+        if (!mounted) return;
 
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Player photo uploaded successfully!'),
-              backgroundColor: Colors.teal,
-              behavior: SnackBarBehavior.floating,
-              duration: Duration(seconds: 2),
-            ),
-          );
+        // Open interactive Crop, Tilt & Zoom dialog
+        final croppedBase64 = await ImageCropAdjustDialog.show(
+          context,
+          imageBytes: rawBytes,
+          title: 'Crop & Adjust Profile Photo',
+          isCircle: true,
+        );
+
+        if (croppedBase64 != null) {
+          setState(() {
+            _photoBase64 = croppedBase64;
+          });
+
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Player photo cropped and adjusted successfully!'),
+                backgroundColor: Colors.teal,
+                behavior: SnackBarBehavior.floating,
+                duration: Duration(seconds: 2),
+              ),
+            );
+          }
         }
       }
     } catch (e) {
@@ -115,6 +128,36 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           ),
         );
       }
+    }
+  }
+
+  Future<void> _adjustExistingPhoto() async {
+    if (_photoBase64 == null) return;
+    try {
+      final Uint8List bytes = base64Decode(_photoBase64!);
+      final croppedBase64 = await ImageCropAdjustDialog.show(
+        context,
+        imageBytes: bytes,
+        title: 'Adjust Photo (Crop, Tilt & Zoom)',
+        isCircle: true,
+      );
+      if (croppedBase64 != null) {
+        setState(() {
+          _photoBase64 = croppedBase64;
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Photo adjustments applied!'),
+              backgroundColor: Colors.teal,
+              behavior: SnackBarBehavior.floating,
+              duration: Duration(seconds: 2),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Error adjusting existing photo: $e');
     }
   }
 
@@ -1098,14 +1141,39 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  icon: Icon(_photoBase64 != null ? Icons.change_circle_outlined : Icons.upload_file, size: 16),
-                  label: Text(_photoBase64 != null ? 'Change Photo' : 'Upload Photo'),
-                  onPressed: _showImageSourceDialog,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                      icon: Icon(_photoBase64 != null ? Icons.change_circle_outlined : Icons.upload_file, size: 16),
+                      label: Text(_photoBase64 != null ? 'Change Photo' : 'Upload Photo'),
+                      onPressed: _showImageSourceDialog,
+                    ),
+                    if (_photoBase64 != null) ...[
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: const Color(0xFFD48B00),
+                          side: const BorderSide(color: Color(0xFFD48B00)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                        icon: const Icon(Icons.crop_rotate_rounded, size: 16),
+                        label: const Text('Crop / Tilt / Zoom'),
+                        onPressed: _adjustExistingPhoto,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                        tooltip: 'Remove Photo',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _photoBase64 = null),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ),

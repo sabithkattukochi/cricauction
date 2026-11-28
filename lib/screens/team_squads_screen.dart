@@ -10,6 +10,7 @@ import '../services/contact_launcher_service.dart';
 import '../services/download/download_helper.dart';
 import '../services/pdf_generator_service.dart';
 import '../services/player_storage_service.dart';
+import '../widgets/team_management_dialog.dart';
 import '../widgets/team_squad_banner_widget.dart';
 
 class TeamSquadsScreen extends StatefulWidget {
@@ -521,6 +522,12 @@ class _TeamSquadsScreenState extends State<TeamSquadsScreen> {
               ],
             ),
             actions: [
+              if (!widget.isSpectator)
+                IconButton(
+                  icon: const Icon(Icons.shield_outlined),
+                  tooltip: 'Manage Teams (Add/Edit/Remove)',
+                  onPressed: () => TeamManagementDialog.show(context, widget.storage),
+                ),
               IconButton(
                 icon: const Icon(Icons.tune_rounded),
                 tooltip: 'Banner Customization',
@@ -577,8 +584,24 @@ class _TeamSquadsScreenState extends State<TeamSquadsScreen> {
                     child: ListView.builder(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      itemCount: teams.length,
+                      itemCount: teams.length + (!widget.isSpectator ? 1 : 0),
                       itemBuilder: (context, index) {
+                        if (index == teams.length) {
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFFFFD700),
+                                side: const BorderSide(color: Color(0xFFFFD700), width: 1.2),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                              ),
+                              icon: const Icon(Icons.shield_outlined, size: 16),
+                              label: const Text('Manage Teams', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              onPressed: () => TeamManagementDialog.show(context, widget.storage),
+                            ),
+                          );
+                        }
                         final team = teams[index];
                         final isSelected = team.id == selectedTeam?.id;
 

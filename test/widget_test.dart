@@ -672,6 +672,49 @@ void main() {
       expect(message, contains('Wankhede Stadium'));
       expect(message, contains('₹1000'));
     });
+
+    test('Team Management model and storage handles owner, icon, and shortCode', () async {
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      await storage.addAuctionTeam(
+        'Kochi Tuskers',
+        totalPurse: 150000,
+        requiredPlayers: 15,
+        minBasePrice: 2000,
+        ownerName: 'Mukesh K',
+        iconPlayer: 'S Sreesanth',
+        shortCode: 'KTK',
+        colorHex: '#FF9933',
+      );
+
+      final added = storage.teams.firstWhere((t) => t.name == 'Kochi Tuskers');
+      expect(added.ownerName, 'Mukesh K');
+      expect(added.iconPlayer, 'S Sreesanth');
+      expect(added.shortCode, 'KTK');
+      expect(added.colorHex, '#FF9933');
+
+      // Update team details
+      await storage.updateTeamPurseSettings(
+        added.id,
+        teamName: 'Kochi Tuskers Kerala',
+        totalPurse: 180000,
+        requiredPlayers: 16,
+        minBasePrice: 2500,
+        ownerName: 'Kerala Cricket Group',
+        iconPlayer: 'Sanju Samson',
+        shortCode: 'KTK-K',
+        colorHex: '#008080',
+      );
+
+      final updated = storage.teams.firstWhere((t) => t.id == added.id);
+      expect(updated.name, 'Kochi Tuskers Kerala');
+      expect(updated.ownerName, 'Kerala Cricket Group');
+      expect(updated.iconPlayer, 'Sanju Samson');
+      expect(updated.shortCode, 'KTK-K');
+      expect(updated.colorHex, '#008080');
+      expect(updated.totalPurse, 180000);
+    });
   });
 }
 
