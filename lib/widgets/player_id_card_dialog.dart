@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/player_model.dart';
 import '../models/tournament_model.dart';
+import '../services/contact_launcher_service.dart';
 
 class PlayerIdCardDialog extends StatelessWidget {
   final Player player;
@@ -247,6 +248,60 @@ class PlayerIdCardDialog extends StatelessWidget {
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Contact Player action bar
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    color: Colors.grey.shade50,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF25D366),
+                              foregroundColor: Colors.white,
+                              visualDensity: VisualDensity.compact,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            ),
+                            icon: const Icon(Icons.chat_rounded, size: 14),
+                            label: const Text('WhatsApp', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              final msg = ContactLauncherService.formatRegistrationWhatsAppMessage(
+                                player: player,
+                                slNo: slNo,
+                                tournament: tournament,
+                              );
+                              ContactLauncherService.launchWhatsApp(
+                                context: context,
+                                phoneNumber: player.phoneNumber,
+                                message: msg,
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF0F5A38),
+                              side: const BorderSide(color: Color(0xFF0F5A38)),
+                              visualDensity: VisualDensity.compact,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                            ),
+                            icon: const Icon(Icons.call_rounded, size: 14),
+                            label: const Text('Call', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              ContactLauncherService.launchPhoneCall(
+                                context: context,
+                                phoneNumber: player.phoneNumber,
+                              );
+                            },
                           ),
                         ),
                       ],

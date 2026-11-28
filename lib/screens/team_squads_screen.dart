@@ -3,8 +3,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import '../models/player_model.dart';
 import '../models/squad_banner_settings.dart';
 import '../models/team_auction_model.dart';
+import '../services/contact_launcher_service.dart';
 import '../services/download/download_helper.dart';
 import '../services/pdf_generator_service.dart';
 import '../services/player_storage_service.dart';
@@ -159,7 +161,11 @@ class _TeamSquadsScreenState extends State<TeamSquadsScreen> {
     final t = widget.storage.tournament;
     final buffer = StringBuffer();
     buffer.writeln('🏏 *${team.name.toUpperCase()}* - OFFICIAL SQUAD');
-    buffer.writeln('🏆 *Tournament:* ${t.name}');
+    if (t.titleSponsor != null && t.titleSponsor!.isNotEmpty) {
+      buffer.writeln('🏆 *${t.titleSponsor} Presents ${t.name}*');
+    } else {
+      buffer.writeln('🏆 *Tournament:* ${t.name}');
+    }
     buffer.writeln('📍 *Venue:* ${t.venue}');
     buffer.writeln('💰 *Total Purse:* ₹${team.totalPurse.toInt()} | *Spent:* ₹${team.totalSpent.toInt()} | *Balance:* ₹${team.balance.toInt()}');
     buffer.writeln('👥 *Squad Size:* ${team.boughtPlayers.length}/${team.requiredPlayers} players');
@@ -170,8 +176,13 @@ class _TeamSquadsScreenState extends State<TeamSquadsScreen> {
       final b = team.boughtPlayers[i];
       final p = b.player;
       final clubStr = (p.club != null && p.club!.isNotEmpty) ? ' (${p.club})' : '';
+      String roleTag = '';
+      if (b.isCaptain) roleTag = ' 👑 [CAPTAIN (C)]';
+      if (b.isViceCaptain) roleTag = ' ⭐ [VICE-CAPTAIN (VC)]';
+      if (b.isIconPlayer) roleTag = ' 🌟 [ICON PLAYER]';
+      final draftTag = b.isDirectDraft ? ' [Direct Draft]' : '';
       buffer.writeln(
-        '#${i + 1}. *${p.name}* | [${p.category.shortCode}] ${p.category.label} | ₹${b.bidAmount.toInt()} | J#${p.jerseyNumber} | ${p.place}$clubStr',
+        '#${i + 1}. *${p.name}*$roleTag$draftTag | [${p.category.shortCode}] ${p.category.label} | ₹${b.bidAmount.toInt()} | J#${p.jerseyNumber} | ${p.place}$clubStr',
       );
     }
 
@@ -689,6 +700,37 @@ class _TeamSquadsScreenState extends State<TeamSquadsScreen> {
                             label: const Text('WhatsApp Roster', style: TextStyle(fontSize: 12)),
                             onPressed: () => _shareWhatsAppSquadSummary(selectedTeam),
                           ),
+
+                          if (!widget.isSpectator) ...[
+                            const SizedBox(width: 8),
+
+                            // Direct Draft Button
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF00897B),
+                                foregroundColor: Colors.white,
+                                visualDensity: VisualDensity.compact,
+                                elevation: 2,
+                              ),
+                              icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                              label: const Text('Direct Draft', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                              onPressed: () => _showDirectDraftDialog(selectedTeam),
+                            ),
+                            const SizedBox(width: 8),
+
+                            // Manage Squad & Roles Button
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF5E35B1),
+                                foregroundColor: Colors.white,
+                                visualDensity: VisualDensity.compact,
+                                elevation: 2,
+                              ),
+                              icon: const Icon(Icons.manage_accounts_rounded, size: 16),
+                              label: const Text('Manage Roles & Squad', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                              onPressed: () => _showManageSquadSheet(selectedTeam),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -766,6 +808,473 @@ class _TeamSquadsScreenState extends State<TeamSquadsScreen> {
       Icons.shield_rounded,
       size: 18,
       color: isSelected ? Colors.black87 : const Color(0xFFFFD700),
+    );
+  }
+
+  void _showDirectDraftDialog(AuctionTeam team) {
+    final availablePlayers = widget.storage.players
+        .where((p) => !widget.storage.isPlayerBought(p.id))
+        .toList();
+
+    if (availablePlayers.isEmpty) {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.info_outline, color: Colors.orange),
+              SizedBox(width: 8),
+              Text('No Available Players'),
+            ],
+          ),
+          content: const Text(
+            'All registered players have already been recruited or drafted into teams.\n\nRegister new players in the Player Registration portal to draft them directly.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    Player selectedPlayer = availablePlayers.first;
+    final priceController = TextEditingController(text: '0');
+    String? selectedRole;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFF0F5A38)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Direct Draft to ${team.name}', style: const TextStyle(fontSize: 16)),
+                    const Text('Draft player without auction procedure', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Select Player *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<Player>(
+                    value: selectedPlayer,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    items: availablePlayers.map((p) {
+                      return DropdownMenuItem<Player>(
+                        value: p,
+                        child: Row(
+                          children: [
+                            Text(p.category.icon, style: const TextStyle(fontSize: 14)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${p.name} (${p.place})',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (p) {
+                      if (p != null) {
+                        setDialogState(() => selectedPlayer = p);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Draft / Retention Amount (₹)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: priceController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      prefixText: '₹ ',
+                      hintText: '0 for marquee / free retention',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Squad Role Assignment', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String?>(
+                    value: selectedRole,
+                    decoration: InputDecoration(
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: null, child: Text('Regular Squad Member')),
+                      DropdownMenuItem(value: 'icon', child: Text('🌟 Icon Player')),
+                      DropdownMenuItem(value: 'captain', child: Text('👑 Captain (C)')),
+                      DropdownMenuItem(value: 'vice_captain', child: Text('⭐ Vice-Captain (VC)')),
+                    ],
+                    onChanged: (role) => setDialogState(() => selectedRole = role),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F5A38),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () async {
+                final amount = double.tryParse(priceController.text.trim()) ?? 0.0;
+                Navigator.of(ctx).pop();
+                final ok = await widget.storage.directDraftPlayer(
+                  teamId: team.id,
+                  player: selectedPlayer,
+                  draftAmount: amount,
+                  squadRole: selectedRole,
+                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(ok
+                          ? '${selectedPlayer.name} directly drafted to ${team.name}!'
+                          : 'Failed to draft player.'),
+                      backgroundColor: ok ? Colors.teal : Colors.red,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              child: const Text('Confirm Draft'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showManageSquadSheet(AuctionTeam team) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final currentTeam = widget.storage.teams.firstWhere(
+            (t) => t.id == team.id,
+            orElse: () => team,
+          );
+          final players = currentTeam.boughtPlayers;
+
+          return Container(
+            height: MediaQuery.of(context).size.height * 0.78,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.manage_accounts_rounded, color: Color(0xFF0F5A38), size: 26),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${currentTeam.name} Squad Management',
+                              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                            ),
+                            Text(
+                              '${players.length}/${currentTeam.requiredPlayers} Players • Assign Captain, VC, Icon & Contact',
+                              style: const TextStyle(fontSize: 11, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+
+                Expanded(
+                  child: players.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No players recruited in this squad yet.\nUse "Direct Draft" or the Auction Wheel to add players.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.grey, height: 1.5),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          itemCount: players.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (context, idx) {
+                            final b = players[idx];
+                            final p = b.player;
+
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey.shade200,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      '${idx + 1}',
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              p.name,
+                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                            ),
+                                            if (b.isDirectDraft) ...[
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.orange.shade100,
+                                                  borderRadius: BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  'DRAFT',
+                                                  style: TextStyle(
+                                                    color: Colors.orange.shade900,
+                                                    fontSize: 9,
+                                                    fontWeight: FontWeight.w900,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Row(
+                                          children: [
+                                            Text(
+                                              '${p.category.icon} ${p.category.label}',
+                                              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              '₹${b.bidAmount.toInt()}',
+                                              style: const TextStyle(fontSize: 11.5, color: Colors.amber, fontWeight: FontWeight.bold),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              'J#${p.jerseyNumber}',
+                                              style: TextStyle(fontSize: 11.5, color: Colors.teal.shade700),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+
+                                  // Role Selector Chip
+                                  PopupMenuButton<String?>(
+                                    tooltip: 'Set Squad Role',
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: b.squadRole == 'captain'
+                                            ? const Color(0xFFFFD700)
+                                            : (b.squadRole == 'vice_captain'
+                                                ? Colors.lightBlue.shade100
+                                                : (b.squadRole == 'icon'
+                                                    ? Colors.purple.shade100
+                                                    : Colors.grey.shade100)),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: b.squadRole != null ? Colors.transparent : Colors.grey.shade300,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            b.roleDisplay.isEmpty ? 'Set Role' : b.roleDisplay,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: b.squadRole == 'captain'
+                                                  ? Colors.black87
+                                                  : (b.squadRole == 'vice_captain'
+                                                      ? Colors.blue.shade900
+                                                      : (b.squadRole == 'icon'
+                                                          ? Colors.purple.shade900
+                                                          : Colors.grey.shade700)),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 3),
+                                          const Icon(Icons.arrow_drop_down, size: 16),
+                                        ],
+                                      ),
+                                    ),
+                                    onSelected: (newRole) async {
+                                      await widget.storage.setPlayerSquadRole(currentTeam.id, p.id, newRole);
+                                      setSheetState(() {});
+                                    },
+                                    itemBuilder: (ctx) => [
+                                      const PopupMenuItem(
+                                        value: 'captain',
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.star_rounded, color: Color(0xFFFFD700), size: 18),
+                                            SizedBox(width: 8),
+                                            Text('👑 Make Captain (C)'),
+                                          ],
+                                        ),
+                                      ),
+                                      const PopupMenuItem(
+                                        value: 'vice_captain',
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.shield_rounded, color: Colors.blue, size: 18),
+                                            SizedBox(width: 8),
+                                            Text('⭐ Make Vice-Captain (VC)'),
+                                          ],
+                                        ),
+                                      ),
+                                      const PopupMenuItem(
+                                        value: 'icon',
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.auto_awesome_rounded, color: Colors.purple, size: 18),
+                                            SizedBox(width: 8),
+                                            Text('🌟 Make Icon Player (ICON)'),
+                                          ],
+                                        ),
+                                      ),
+                                      const PopupMenuDivider(),
+                                      const PopupMenuItem(
+                                        value: null,
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.clear_rounded, color: Colors.grey, size: 18),
+                                            SizedBox(width: 8),
+                                            Text('Regular Member (Clear Role)'),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(width: 6),
+
+                                  IconButton(
+                                    icon: const Icon(Icons.chat_rounded, color: Color(0xFF25D366), size: 18),
+                                    tooltip: 'WhatsApp Player',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      ContactLauncherService.launchWhatsApp(
+                                        context: context,
+                                        phoneNumber: p.phoneNumber,
+                                        message: 'Hello ${p.name}! You are in the ${currentTeam.name} squad for ${widget.storage.tournament.name}!',
+                                      );
+                                    },
+                                  ),
+
+                                  IconButton(
+                                    icon: const Icon(Icons.call_rounded, color: Color(0xFF0F5A38), size: 18),
+                                    tooltip: 'Call Player',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      ContactLauncherService.launchPhoneCall(
+                                        context: context,
+                                        phoneNumber: p.phoneNumber,
+                                      );
+                                    },
+                                  ),
+
+                                  IconButton(
+                                    icon: const Icon(Icons.person_remove_rounded, color: Colors.redAccent, size: 18),
+                                    tooltip: 'Release Player from Squad',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      showDialog(
+                                        context: context,
+                                        builder: (confirmCtx) => AlertDialog(
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                          title: const Text('Release Player?'),
+                                          content: Text('Remove ${p.name} from ${currentTeam.name} and return them to the available pool?'),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () => Navigator.of(confirmCtx).pop(),
+                                              child: const Text('Cancel'),
+                                            ),
+                                            ElevatedButton(
+                                              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+                                              onPressed: () async {
+                                                Navigator.of(confirmCtx).pop();
+                                                await widget.storage.releasePlayerFromTeam(currentTeam.id, p.id);
+                                                setSheetState(() {});
+                                              },
+                                              child: const Text('Release Player'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }

@@ -24,8 +24,6 @@ class TournamentManagerDialog extends StatefulWidget {
 }
 
 class _TournamentManagerDialogState extends State<TournamentManagerDialog> {
-  final ImagePicker _picker = ImagePicker();
-
   void _openCreateTournamentSheet() {
     showModalBottomSheet(
       context: context,
@@ -544,6 +542,7 @@ class _CreateTournamentSheetState extends State<_CreateTournamentSheet> {
   late TextEditingController _contactController;
   late TextEditingController _feeController;
   late TextEditingController _rulesController;
+  late TextEditingController _titleSponsorController;
 
   late DateTime _startDate;
   late DateTime _endDate;
@@ -562,6 +561,7 @@ class _CreateTournamentSheetState extends State<_CreateTournamentSheet> {
     _contactController = TextEditingController(text: t?.contactPhone ?? '');
     _feeController = TextEditingController(text: (t?.registrationFee != null && t!.registrationFee > 0) ? t.registrationFee.toInt().toString() : '');
     _rulesController = TextEditingController(text: t?.rules ?? '');
+    _titleSponsorController = TextEditingController(text: t?.titleSponsor ?? '');
 
     final now = DateTime.now();
     _startDate = t?.startDate ?? now.add(const Duration(days: 3));
@@ -578,6 +578,7 @@ class _CreateTournamentSheetState extends State<_CreateTournamentSheet> {
     _contactController.dispose();
     _feeController.dispose();
     _rulesController.dispose();
+    _titleSponsorController.dispose();
     super.dispose();
   }
 
@@ -637,6 +638,7 @@ class _CreateTournamentSheetState extends State<_CreateTournamentSheet> {
         registrationFee: fee,
         isOpenForRegistration: _isOpenForRegistration,
         rules: _rulesController.text.trim().isEmpty ? null : _rulesController.text.trim(),
+        titleSponsor: _titleSponsorController.text.trim().isEmpty ? null : _titleSponsorController.text.trim(),
       );
       await widget.storage.updateTournament(updated);
     } else {
@@ -651,6 +653,7 @@ class _CreateTournamentSheetState extends State<_CreateTournamentSheet> {
         registrationFee: fee,
         isOpenForRegistration: _isOpenForRegistration,
         rules: _rulesController.text.trim().isEmpty ? null : _rulesController.text.trim(),
+        titleSponsor: _titleSponsorController.text.trim().isEmpty ? null : _titleSponsorController.text.trim(),
       );
     }
 
@@ -772,6 +775,19 @@ class _CreateTournamentSheetState extends State<_CreateTournamentSheet> {
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 validator: (val) => val == null || val.trim().isEmpty ? 'Please enter venue' : null,
+              ),
+              const SizedBox(height: 14),
+
+              // Title Sponsor (Optional)
+              TextFormField(
+                controller: _titleSponsorController,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: 'Title Sponsor / Main Brand (Optional)',
+                  hintText: 'e.g. Red Bull, Tata, Dream11',
+                  prefixIcon: const Icon(Icons.workspace_premium_outlined, color: Color(0xFFD4AF37)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
               ),
               const SizedBox(height: 14),
 

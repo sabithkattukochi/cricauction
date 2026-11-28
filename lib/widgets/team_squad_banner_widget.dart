@@ -79,6 +79,16 @@ class TeamSquadBannerWidget extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (tournament.titleSponsor != null && tournament.titleSponsor!.isNotEmpty)
+                            Text(
+                              '${tournament.titleSponsor!.toUpperCase()} PRESENTS',
+                              style: TextStyle(
+                                color: accentGold.withValues(alpha: 0.85),
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
                           Text(
                             tournament.name.toUpperCase(),
                             maxLines: 1,
@@ -233,10 +243,8 @@ class TeamSquadBannerWidget extends StatelessWidget {
                           ),
                           itemBuilder: (context, index) {
                             final bought = team.boughtPlayers[index];
-                            final player = bought.player;
                             return _buildPlayerCard(
-                              player: player,
-                              bidAmount: bought.bidAmount,
+                              bought: bought,
                               slNo: index + 1,
                               cardBg: cardBg,
                               textColor: textColor,
@@ -244,12 +252,71 @@ class TeamSquadBannerWidget extends StatelessWidget {
                               accentGold: accentGold,
                               borderColor: borderColor,
                               isDark: isDark,
+                              isGold: isGold,
                             );
                           },
                         );
                       },
                     ),
             ),
+
+            // Sponsors & Partners Banner Strip
+            if ((tournament.titleSponsor != null && tournament.titleSponsor!.isNotEmpty) ||
+                tournament.sponsors.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: isDark ? Colors.black.withValues(alpha: 0.5) : const Color(0xFFF0F4F2),
+                  border: Border(top: BorderSide(color: borderColor, width: 1)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.handshake_outlined, size: 14, color: Color(0xFFFFD700)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            if (tournament.titleSponsor != null && tournament.titleSponsor!.isNotEmpty) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFD700).withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: const Color(0xFFFFD700), width: 0.8),
+                                ),
+                                child: Text(
+                                  'TITLE SPONSOR: ${tournament.titleSponsor!.toUpperCase()}',
+                                  style: const TextStyle(
+                                    color: Color(0xFFFFD700),
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            ...tournament.sponsors.map(
+                              (s) => Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Text(
+                                  '${s.name.toUpperCase()} (${s.category.toUpperCase()})',
+                                  style: TextStyle(
+                                    color: subTextColor,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
             // 4. Poster Footer
             Container(
@@ -303,8 +370,7 @@ class TeamSquadBannerWidget extends StatelessWidget {
   }
 
   Widget _buildPlayerCard({
-    required Player player,
-    required double bidAmount,
+    required BoughtPlayerInfo bought,
     required int slNo,
     required Color cardBg,
     required Color textColor,
@@ -312,7 +378,11 @@ class TeamSquadBannerWidget extends StatelessWidget {
     required Color accentGold,
     required Color borderColor,
     required bool isDark,
+    required bool isGold,
   }) {
+    final player = bought.player;
+    final bidAmount = bought.bidAmount;
+
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -330,7 +400,7 @@ class TeamSquadBannerWidget extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Row: Photo + Name + Sl No
+          // Top Row: Photo + Name + Sl No + Role Badges
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -344,15 +414,39 @@ class TeamSquadBannerWidget extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (settings.showName)
-                      Text(
-                        player.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: textColor,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              player.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: textColor,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          if (bought.squadRole != null) ...[
+                            const SizedBox(width: 4),
+                            _buildSquadRoleChip(bought.squadRole!, isGold: isGold),
+                          ],
+                          if (bought.isDirectDraft) ...[
+                            const SizedBox(width: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.shade800,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                              child: const Text(
+                                'DRAFT',
+                                style: TextStyle(color: Colors.white, fontSize: 7.5, fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     const SizedBox(height: 2),
                     Row(
@@ -558,6 +652,67 @@ class TeamSquadBannerWidget extends StatelessWidget {
       ),
       child: Center(
         child: Icon(Icons.shield_rounded, size: size * 0.55, color: const Color(0xFFFFD700)),
+      ),
+    );
+  }
+
+  Widget _buildSquadRoleChip(String role, {required bool isGold}) {
+    Color bg;
+    Color fg;
+    String label;
+    IconData icon;
+
+    switch (role.toLowerCase()) {
+      case 'captain':
+        bg = const Color(0xFFFFD700);
+        fg = Colors.black87;
+        label = 'C';
+        icon = Icons.star_rounded;
+        break;
+      case 'vice_captain':
+        bg = Colors.lightBlue.shade300;
+        fg = Colors.black87;
+        label = 'VC';
+        icon = Icons.shield_rounded;
+        break;
+      case 'icon':
+        bg = Colors.purpleAccent.shade400;
+        fg = Colors.white;
+        label = 'ICON';
+        icon = Icons.auto_awesome_rounded;
+        break;
+      default:
+        return const SizedBox.shrink();
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(4),
+        boxShadow: [
+          BoxShadow(
+            color: bg.withValues(alpha: 0.35),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 8.5, color: fg),
+          const SizedBox(width: 2),
+          Text(
+            label,
+            style: TextStyle(
+              color: fg,
+              fontSize: 8.5,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.4,
+            ),
+          ),
+        ],
       ),
     );
   }

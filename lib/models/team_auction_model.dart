@@ -5,18 +5,59 @@ class BoughtPlayerInfo {
   final Player player;
   final double bidAmount;
   final DateTime boughtAt;
+  final String? squadRole; // 'captain', 'vice_captain', 'icon', or null
+  final bool isDirectDraft; // True if drafted directly without auction
 
   BoughtPlayerInfo({
     required this.player,
     required this.bidAmount,
     DateTime? boughtAt,
+    this.squadRole,
+    this.isDirectDraft = false,
   }) : boughtAt = boughtAt ?? DateTime.now();
+
+  bool get isCaptain => squadRole == 'captain';
+  bool get isViceCaptain => squadRole == 'vice_captain';
+  bool get isIconPlayer => squadRole == 'icon';
+
+  String get roleDisplay {
+    if (isCaptain) return 'Captain (C)';
+    if (isViceCaptain) return 'Vice-Captain (VC)';
+    if (isIconPlayer) return 'Icon Player (ICON)';
+    return '';
+  }
+
+  String get roleShortCode {
+    if (isCaptain) return 'C';
+    if (isViceCaptain) return 'VC';
+    if (isIconPlayer) return 'ICON';
+    return '';
+  }
+
+  BoughtPlayerInfo copyWith({
+    Player? player,
+    double? bidAmount,
+    DateTime? boughtAt,
+    String? squadRole,
+    bool? isDirectDraft,
+    bool clearRole = false,
+  }) {
+    return BoughtPlayerInfo(
+      player: player ?? this.player,
+      bidAmount: bidAmount ?? this.bidAmount,
+      boughtAt: boughtAt ?? this.boughtAt,
+      squadRole: clearRole ? null : (squadRole ?? this.squadRole),
+      isDirectDraft: isDirectDraft ?? this.isDirectDraft,
+    );
+  }
 
   Map<String, dynamic> toMap() {
     return {
       'player': player.toMap(),
       'bidAmount': bidAmount,
       'boughtAt': boughtAt.toIso8601String(),
+      'squadRole': squadRole,
+      'isDirectDraft': isDirectDraft,
     };
   }
 
@@ -25,6 +66,8 @@ class BoughtPlayerInfo {
       player: Player.fromMap(map['player']),
       bidAmount: (map['bidAmount'] is num) ? (map['bidAmount'] as num).toDouble() : 0.0,
       boughtAt: map['boughtAt'] != null ? DateTime.tryParse(map['boughtAt']) ?? DateTime.now() : DateTime.now(),
+      squadRole: map['squadRole'],
+      isDirectDraft: map['isDirectDraft'] ?? false,
     );
   }
 }

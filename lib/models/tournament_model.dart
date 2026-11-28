@@ -1,5 +1,51 @@
 import 'dart:convert';
 
+class TournamentSponsor {
+  final String id;
+  final String name;
+  final String category; // 'Title Sponsor', 'Powered By', 'Associate Sponsor', 'Beverage Partner', 'Jersey Partner'
+  final String? logoBase64;
+
+  TournamentSponsor({
+    String? id,
+    required this.name,
+    this.category = 'Associate Sponsor',
+    this.logoBase64,
+  }) : id = id ?? 'sponsor_${DateTime.now().millisecondsSinceEpoch}';
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'category': category,
+      'logoBase64': logoBase64,
+    };
+  }
+
+  factory TournamentSponsor.fromMap(Map<String, dynamic> map) {
+    return TournamentSponsor(
+      id: map['id']?.toString() ?? 'sponsor_${DateTime.now().millisecondsSinceEpoch}',
+      name: map['name'] ?? '',
+      category: map['category'] ?? 'Associate Sponsor',
+      logoBase64: map['logoBase64'],
+    );
+  }
+
+  TournamentSponsor copyWith({
+    String? id,
+    String? name,
+    String? category,
+    String? logoBase64,
+  }) {
+    return TournamentSponsor(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      category: category ?? this.category,
+      logoBase64: logoBase64 ?? this.logoBase64,
+    );
+  }
+}
+
 class TournamentInfo {
   final String id;
   final String name;
@@ -12,6 +58,9 @@ class TournamentInfo {
   final double registrationFee;
   final bool isOpenForRegistration;
   final String? rules;
+  final String? titleSponsor;
+  final String? titleSponsorLogo;
+  final List<TournamentSponsor> sponsors;
 
   TournamentInfo({
     String? id,
@@ -25,7 +74,11 @@ class TournamentInfo {
     this.registrationFee = 0.0,
     this.isOpenForRegistration = true,
     this.rules,
-  }) : id = id ?? 'default_tournament';
+    this.titleSponsor,
+    this.titleSponsorLogo,
+    List<TournamentSponsor>? sponsors,
+  })  : id = id ?? 'default_tournament',
+        sponsors = sponsors ?? [];
 
   Map<String, dynamic> toMap() {
     return {
@@ -40,6 +93,9 @@ class TournamentInfo {
       'registrationFee': registrationFee,
       'isOpenForRegistration': isOpenForRegistration,
       'rules': rules,
+      'titleSponsor': titleSponsor,
+      'titleSponsorLogo': titleSponsorLogo,
+      'sponsors': sponsors.map((s) => s.toMap()).toList(),
     };
   }
 
@@ -60,6 +116,11 @@ class TournamentInfo {
       registrationFee: (map['registrationFee'] as num?)?.toDouble() ?? 0.0,
       isOpenForRegistration: map['isOpenForRegistration'] ?? true,
       rules: map['rules'],
+      titleSponsor: map['titleSponsor'],
+      titleSponsorLogo: map['titleSponsorLogo'],
+      sponsors: map['sponsors'] != null
+          ? (map['sponsors'] as List).map((s) => TournamentSponsor.fromMap(s)).toList()
+          : [],
     );
   }
 
@@ -79,6 +140,9 @@ class TournamentInfo {
     double? registrationFee,
     bool? isOpenForRegistration,
     String? rules,
+    String? titleSponsor,
+    String? titleSponsorLogo,
+    List<TournamentSponsor>? sponsors,
   }) {
     return TournamentInfo(
       id: id ?? this.id,
@@ -92,6 +156,9 @@ class TournamentInfo {
       registrationFee: registrationFee ?? this.registrationFee,
       isOpenForRegistration: isOpenForRegistration ?? this.isOpenForRegistration,
       rules: rules ?? this.rules,
+      titleSponsor: titleSponsor ?? this.titleSponsor,
+      titleSponsorLogo: titleSponsorLogo ?? this.titleSponsorLogo,
+      sponsors: sponsors ?? List.from(this.sponsors),
     );
   }
 
@@ -108,6 +175,19 @@ class TournamentInfo {
       registrationFee: 0.0,
       isOpenForRegistration: true,
       rules: 'Standard T20 Cricket Tournament rules apply.',
+      titleSponsor: 'Malabar Gold & Diamonds',
+      sponsors: [
+        TournamentSponsor(
+          id: 'sp_1',
+          name: 'Red Bull',
+          category: 'Beverage Partner',
+        ),
+        TournamentSponsor(
+          id: 'sp_2',
+          name: 'SG Cricket',
+          category: 'Kit & Equipment Partner',
+        ),
+      ],
     );
   }
 }

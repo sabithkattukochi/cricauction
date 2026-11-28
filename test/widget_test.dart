@@ -10,6 +10,7 @@ import 'package:cricket_registration/models/tournament_model.dart';
 import 'package:cricket_registration/services/cloud_database_service.dart';
 import 'package:cricket_registration/services/pdf_generator_service.dart';
 import 'package:cricket_registration/services/player_storage_service.dart';
+import 'package:cricket_registration/services/contact_launcher_service.dart';
 
 void main() {
   setUp(() {
@@ -496,6 +497,152 @@ void main() {
       final deleted = await storage.deleteTournament(newTournament.id);
       expect(deleted, isTrue);
       expect(storage.allTournaments.any((t) => t.id == newTournament.id), isFalse);
+    });
+
+    test('Direct draft adds player to squad with optional role and fee', () async {
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      final team = storage.teams.first;
+      final testPlayer = Player(
+        id: 'draft_test_1',
+        name: 'Direct Drafted Star',
+        place: 'Kochi',
+        phoneNumber: '9847000001',
+        category: PlayingCategory.allrounder,
+        jerseySize: JerseySize.large,
+        jerseyNumber: '10',
+      );
+      await storage.addPlayer(testPlayer);
+
+      expect(storage.isPlayerBought(testPlayer.id), isFalse);
+
+      // Direct draft as Icon player
+      final success = await storage.directDraftPlayer(
+        teamId: team.id,
+        player: testPlayer,
+        draftAmount: 15000.0,
+        squadRole: 'icon',
+      );
+      expect(success, isTrue);
+      expect(storage.isPlayerBought(testPlayer.id), isTrue);
+
+      final updatedTeam = storage.teams.firstWhere((t) => t.id == team.id);
+      final draftedPlayer = updatedTeam.boughtPlayers.firstWhere((b) => b.player.id == testPlayer.id);
+      expect(draftedPlayer.isDirectDraft, isTrue);
+      expect(draftedPlayer.isIconPlayer, isTrue);
+      expect(draftedPlayer.roleShortCode, 'ICON');
+      expect(draftedPlayer.bidAmount, 15000.0);
+
+      // Assign as Captain
+      await storage.setPlayerSquadRole(team.id, testPlayer.id, 'captain');
+      final teamAfterCaptain = storage.teams.firstWhere((t) => t.id == team.id);
+      final captainPlayer = teamAfterCaptain.boughtPlayers.firstWhere((b) => b.player.id == testPlayer.id);
+      expect(captainPlayer.isCaptain, isTrue);
+      expect(captainPlayer.roleShortCode, 'C');
+
+      // Release player from squad
+      await storage.releasePlayerFromTeam(team.id, testPlayer.id);
+      expect(storage.isPlayerBought(testPlayer.id), isFalse);
+    });
+
+    test('Unique Captain and Vice-Captain role enforcement in team squad', () async {
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      final team = storage.teams.first;
+      final p1 = Player(
+        id: 'cap_1',
+        name: 'Captain One',
+        place: 'Calicut',
+        phoneNumber: '9847000002',
+        category: PlayingCategory.batter,
+        jerseySize: JerseySize.medium,
+        jerseyNumber: '18',
+      );
+      final p2 = Player(
+        id: 'cap_2',
+        name: 'Captain Two',
+        place: 'Malappuram',
+        phoneNumber: '9847000003',
+        category: PlayingCategory.bowler,
+        jerseySize: JerseySize.large,
+        jerseyNumber: '99',
+      );
+      await storage.addPlayer(p1);
+      await storage.addPlayer(p2);
+
+      await storage.directDraftPlayer(teamId: team.id, player: p1, draftAmount: 5000, squadRole: 'captain');
+      await storage.directDraftPlayer(teamId: team.id, player: p2, draftAmount: 5000, squadRole: 'captain');
+
+      final currentTeam = storage.teams.firstWhere((t) => t.id == team.id);
+      final c1 = currentTeam.boughtPlayers.firstWhere((b) => b.player.id == p1.id);
+      final c2 = currentTeam.boughtPlayers.firstWhere((b) => b.player.id == p2.id);
+
+      // p2 became captain, p1's captain role was automatically cleared
+      expect(c2.isCaptain, isTrue);
+      expect(c1.isCaptain, isFalse);
+      expect(c1.squadRole, isNull);
+    });
+
+    test('Tournament Sponsors & Title Sponsor serialization and integrity', () {
+      final sponsors = [
+        TournamentSponsor(id: 'sp_1', name: 'Pepsi', category: 'Beverage Partner'),
+        TournamentSponsor(id: 'sp_2', name: 'SS Cricket', category: 'Kit Sponsor'),
+      ];
+
+      final tournament = TournamentInfo(
+        name: 'Super Trophy 2026',
+        venue: 'Eden Gardens',
+        startDate: DateTime(2026, 4, 1),
+        endDate: DateTime(2026, 4, 10),
+        titleSponsor: 'Dream11',
+        sponsors: sponsors,
+        registrationFee: 500.0,
+      );
+
+      final map = tournament.toMap();
+      expect(map['titleSponsor'], 'Dream11');
+      expect((map['sponsors'] as List).length, 2);
+
+      final restored = TournamentInfo.fromMap(map);
+      expect(restored.titleSponsor, 'Dream11');
+      expect(restored.sponsors.length, 2);
+      expect(restored.sponsors.first.name, 'Pepsi');
+      expect(restored.sponsors.first.category, 'Beverage Partner');
+    });
+
+    test('WhatsApp registration message formatting', () {
+      final player = Player(
+        id: 'wa_p1',
+        name: 'Rohit Sharma',
+        place: 'Nagpur',
+        phoneNumber: '9876543210',
+        category: PlayingCategory.batter,
+        jerseySize: JerseySize.xl,
+        jerseyNumber: '45',
+      );
+
+      final tournament = TournamentInfo(
+        name: 'India Champions Cup',
+        venue: 'Wankhede Stadium',
+        startDate: DateTime(2026, 5, 1),
+        endDate: DateTime(2026, 5, 15),
+        registrationFee: 1000.0,
+      );
+
+      final message = ContactLauncherService.formatRegistrationWhatsAppMessage(
+        player: player,
+        slNo: 45,
+        tournament: tournament,
+      );
+
+      expect(message, contains('INDIA CHAMPIONS CUP'));
+      expect(message, contains('Rohit Sharma'));
+      expect(message, contains('#45'));
+      expect(message, contains('Batter'));
+      expect(message, contains('Wankhede Stadium'));
+      expect(message, contains('₹1000'));
     });
   });
 }

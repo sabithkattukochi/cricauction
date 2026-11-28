@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/player_model.dart';
+import '../services/contact_launcher_service.dart';
 import '../services/player_storage_service.dart';
 import '../widgets/player_id_card_dialog.dart';
 import '../widgets/tournament_manager_dialog.dart';
@@ -313,7 +314,83 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey.shade700, fontSize: 14),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
+
+            // Contact Player Row (WhatsApp & Call)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.phone_android_rounded, size: 16, color: Colors.teal),
+                      const SizedBox(width: 6),
+                      Text(
+                        '+91 ${player.phoneNumber}',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF25D366), // WhatsApp Green
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            elevation: 1,
+                          ),
+                          icon: const Icon(Icons.chat_rounded, size: 16),
+                          label: const Text('WhatsApp', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                          onPressed: () {
+                            final msg = ContactLauncherService.formatRegistrationWhatsAppMessage(
+                              player: player,
+                              slNo: slNo,
+                              tournament: widget.storage.tournament,
+                            );
+                            ContactLauncherService.launchWhatsApp(
+                              context: context,
+                              phoneNumber: player.phoneNumber,
+                              message: msg,
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0F5A38),
+                            side: const BorderSide(color: Color(0xFF0F5A38)),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          icon: const Icon(Icons.call_rounded, size: 16),
+                          label: const Text('Call Player', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                          onPressed: () {
+                            ContactLauncherService.launchPhoneCall(
+                              context: context,
+                              phoneNumber: player.phoneNumber,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
 
             // View Official Player ID Card Pass button
             ElevatedButton.icon(

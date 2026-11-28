@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../models/player_model.dart';
 import '../models/tournament_model.dart';
+import '../services/contact_launcher_service.dart';
 import 'cricket_jersey_widget.dart';
 import 'player_id_card_dialog.dart';
 
@@ -159,8 +160,41 @@ class PlayerDetailDialog extends StatelessWidget {
                     _buildInfoTile(
                       icon: Icons.phone_outlined,
                       label: 'Phone Number',
-                      value: player.phoneNumber,
+                      value: '+91 ${player.phoneNumber}',
                       color: Colors.green,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.chat_rounded, color: Color(0xFF25D366), size: 22),
+                            tooltip: 'Chat on WhatsApp',
+                            onPressed: () {
+                              final msg = tournament != null && slNo != null
+                                  ? ContactLauncherService.formatRegistrationWhatsAppMessage(
+                                      player: player,
+                                      slNo: slNo!,
+                                      tournament: tournament!,
+                                    )
+                                  : 'Hello ${player.name}!';
+                              ContactLauncherService.launchWhatsApp(
+                                context: context,
+                                phoneNumber: player.phoneNumber,
+                                message: msg,
+                              );
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.call_rounded, color: Color(0xFF0F5A38), size: 22),
+                            tooltip: 'Call Player',
+                            onPressed: () {
+                              ContactLauncherService.launchPhoneCall(
+                                context: context,
+                                phoneNumber: player.phoneNumber,
+                              );
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                     const Divider(height: 16),
 
@@ -373,9 +407,10 @@ class PlayerDetailDialog extends StatelessWidget {
     required String label,
     required String value,
     required MaterialColor color,
+    Widget? trailing,
   }) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
           padding: const EdgeInsets.all(8),
@@ -410,6 +445,7 @@ class PlayerDetailDialog extends StatelessWidget {
             ],
           ),
         ),
+        if (trailing != null) trailing,
       ],
     );
   }

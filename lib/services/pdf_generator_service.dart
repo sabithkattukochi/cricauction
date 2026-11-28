@@ -33,9 +33,16 @@ class PdfGeneratorService {
       content.writeln('1.0 0.843 0.0 rg'); // Gold
       content.writeln('0 762 $pageWidth 4 re f');
 
-      // Header Text: Tournament Name
-      content.writeln('BT /F1 16 Tf 1 1 1 rg 24 804 Td');
-      content.writeln('(${_escapePdf(tournament.name.toUpperCase())}) Tj ET');
+      // Header Text: Tournament Name & Title Sponsor
+      if (tournament.titleSponsor != null && tournament.titleSponsor!.isNotEmpty) {
+        content.writeln('BT /F1 8.5 Tf 1 0.85 0.2 rg 24 818 Td');
+        content.writeln('(${_escapePdf('${tournament.titleSponsor!.toUpperCase()} PRESENTS')}) Tj ET');
+        content.writeln('BT /F1 15 Tf 1 1 1 rg 24 802 Td');
+        content.writeln('(${_escapePdf(tournament.name.toUpperCase())}) Tj ET');
+      } else {
+        content.writeln('BT /F1 16 Tf 1 1 1 rg 24 804 Td');
+        content.writeln('(${_escapePdf(tournament.name.toUpperCase())}) Tj ET');
+      }
 
       // Header Subtitle: Venue & Dates
       final dateStr = '${_formatDate(tournament.startDate)} - ${_formatDate(tournament.endDate)}';
@@ -110,12 +117,23 @@ class PdfGeneratorService {
         // Player Name
         content.writeln('BT /F1 9.5 Tf 0.1 0.1 0.1 rg $colXName $rowTextY Td (${_escapePdf(_truncate(p.name, 22))}) Tj ET');
 
-        // Role
-        final roleStr = settings.showCategory ? p.category.label : '-';
+        // Role & Squad Role (C, VC, ICON)
+        String roleStr = settings.showCategory ? p.category.label : '';
+        if (b.isCaptain) {
+          roleStr = roleStr.isNotEmpty ? '$roleStr (C)' : 'Captain (C)';
+        } else if (b.isViceCaptain) {
+          roleStr = roleStr.isNotEmpty ? '$roleStr (VC)' : 'Vice-Capt (VC)';
+        } else if (b.isIconPlayer) {
+          roleStr = roleStr.isNotEmpty ? '$roleStr (ICON)' : 'Icon Player';
+        }
+        if (roleStr.isEmpty) roleStr = '-';
         content.writeln('BT /F2 8.5 Tf 0.2 0.3 0.2 rg $colXRole $rowTextY Td (${_escapePdf(roleStr)}) Tj ET');
 
-        // Sold Price
-        final priceStr = settings.showSoldAmount ? '₹${b.bidAmount.toInt()}' : '-';
+        // Sold Price / Direct Draft
+        String priceStr = settings.showSoldAmount ? '₹${b.bidAmount.toInt()}' : '-';
+        if (b.isDirectDraft) {
+          priceStr = b.bidAmount > 0 ? '₹${b.bidAmount.toInt()} (Draft)' : 'Direct Draft';
+        }
         content.writeln('BT /F1 9 Tf 0.8 0.45 0.0 rg $colXPrice $rowTextY Td (${_escapePdf(priceStr)}) Tj ET');
 
         // Hometown
@@ -165,9 +183,12 @@ class PdfGeneratorService {
         content.writeln('BT /F2 8.5 Tf 0.1 0.4 0.2 rg 32 ${summaryBoxY + 20} Td (${_escapePdf(finStr)}) Tj ET');
       }
 
-      // 6. Footer
+      // 6. Footer (Page numbers & Sponsors)
       content.writeln('0.8 0.8 0.8 RG 0.5 w 20 40 555 0.5 re S');
-      content.writeln('BT /F2 8 Tf 0.5 0.5 0.5 rg 24 26 Td (${_escapePdf('${tournament.name} Official Squad Accreditation')} - Generated on ${_formatDate(DateTime.now())}) Tj ET');
+      final sponsorPrefix = (tournament.titleSponsor != null && tournament.titleSponsor!.isNotEmpty)
+          ? 'Title Sponsor: ${tournament.titleSponsor}  |  '
+          : '';
+      content.writeln('BT /F2 8 Tf 0.5 0.5 0.5 rg 24 26 Td (${_escapePdf('$sponsorPrefix${tournament.name} Official Squad Accreditation')} - Generated on ${_formatDate(DateTime.now())}) Tj ET');
       content.writeln('BT /F2 8 Tf 0.5 0.5 0.5 rg 480 26 Td (Page ${pageIndex + 1} of $totalPages) Tj ET');
 
       pdf.addPage(content.toString());

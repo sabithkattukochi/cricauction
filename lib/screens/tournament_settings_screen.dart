@@ -23,6 +23,8 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
   late TextEditingController _venueController;
   late TextEditingController _organizerController;
   late TextEditingController _contactController;
+  late TextEditingController _titleSponsorController;
+  late List<TournamentSponsor> _sponsors;
 
   late DateTime _startDate;
   late DateTime _endDate;
@@ -38,6 +40,8 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
     _venueController = TextEditingController(text: t.venue);
     _organizerController = TextEditingController(text: t.organizer ?? '');
     _contactController = TextEditingController(text: t.contactPhone ?? '');
+    _titleSponsorController = TextEditingController(text: t.titleSponsor ?? '');
+    _sponsors = List<TournamentSponsor>.from(t.sponsors);
     _startDate = t.startDate;
     _endDate = t.endDate;
     _logoBase64 = t.logoBase64;
@@ -49,6 +53,7 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
     _venueController.dispose();
     _organizerController.dispose();
     _contactController.dispose();
+    _titleSponsorController.dispose();
     super.dispose();
   }
 
@@ -206,6 +211,87 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
     }
   }
 
+  void _showAddSponsorDialog() {
+    final nameCtrl = TextEditingController();
+    String category = 'Associate Sponsor';
+    final categories = [
+      'Associate Sponsor',
+      'Powered By',
+      'Co-Sponsor',
+      'Beverage Partner',
+      'Jersey Partner',
+      'Media Partner',
+      'Equipment Partner',
+    ];
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.stars_rounded, color: Color(0xFF0F5A38)),
+              SizedBox(width: 8),
+              Text('Add Tournament Partner'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: 'Sponsor / Brand Name *',
+                  hintText: 'e.g. Puma, Bisleri, Fastrack',
+                  prefixIcon: const Icon(Icons.business_outlined),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String>(
+                value: category,
+                decoration: InputDecoration(
+                  labelText: 'Partner Role / Category',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                items: categories
+                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => category = val);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0F5A38),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                final name = nameCtrl.text.trim();
+                if (name.isNotEmpty) {
+                  setState(() {
+                    _sponsors.add(TournamentSponsor(name: name, category: category));
+                  });
+                  Navigator.of(ctx).pop();
+                }
+              },
+              child: const Text('Add Sponsor'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _saveTournament() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -213,7 +299,7 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
 
     setState(() => _isSaving = true);
 
-    final updated = TournamentInfo(
+    final updated = widget.storage.tournament.copyWith(
       name: _nameController.text.trim(),
       logoBase64: _logoBase64,
       venue: _venueController.text.trim(),
@@ -221,6 +307,8 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
       endDate: _endDate,
       organizer: _organizerController.text.trim().isEmpty ? null : _organizerController.text.trim(),
       contactPhone: _contactController.text.trim().isEmpty ? null : _contactController.text.trim(),
+      titleSponsor: _titleSponsorController.text.trim().isEmpty ? null : _titleSponsorController.text.trim(),
+      sponsors: _sponsors,
     );
 
     final success = await widget.storage.updateTournament(updated);
@@ -432,6 +520,109 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
+                    const SizedBox(height: 20),
+
+                    // Tournament Sponsors & Title Sponsor Section
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade50.withValues(alpha: 0.3),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.6)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFD700).withValues(alpha: 0.2),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.workspace_premium_rounded, color: Color(0xFFB8860B), size: 22),
+                              ),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Tournament Sponsors & Branding', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                    Text('Displayed prominently on banners, squad posters, and PDFs', style: TextStyle(color: Colors.black54, fontSize: 11)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+
+                          // Title Sponsor Field
+                          TextFormField(
+                            controller: _titleSponsorController,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: InputDecoration(
+                              labelText: 'Title Sponsor / Presenting Partner',
+                              hintText: 'e.g. Red Bull, Tata Motors, Dream11',
+                              prefixIcon: const Icon(Icons.stars_rounded, color: Color(0xFFD4AF37)),
+                              helperText: 'Will show as "[TITLE SPONSOR] PRESENTS [TOURNAMENT NAME]"',
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                              filled: true,
+                              fillColor: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Associate Partners List
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Associate Sponsors & Partners (${_sponsors.length})',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              ),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFF0F5A38),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                                label: const Text('Add Partner'),
+                                onPressed: _showAddSponsorDialog,
+                              ),
+                            ],
+                          ),
+                          if (_sponsors.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Text(
+                                'No associate partners added yet. Tap "Add Partner" to attach sponsors (e.g. Beverage Partner, Kit Sponsor).',
+                                style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
+                              ),
+                            )
+                          else
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: _sponsors.map((s) {
+                                return Chip(
+                                  backgroundColor: Colors.white,
+                                  side: BorderSide(color: Colors.amber.shade300),
+                                  avatar: const Icon(Icons.verified_rounded, size: 16, color: Color(0xFFB8860B)),
+                                  label: Text('${s.name} (${s.category})', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                  deleteIcon: const Icon(Icons.close_rounded, size: 16, color: Colors.red),
+                                  onDeleted: () {
+                                    setState(() {
+                                      _sponsors.removeWhere((item) => item.id == s.id);
+                                    });
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
                     // Admin Security & Passcode Section
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -570,12 +761,14 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
                     const SizedBox(height: 32),
 
                     // Save Button
-                    ElevatedButton.styleFrom(
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ).build(
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: theme.colorScheme.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: _isSaving ? null : _saveTournament,
                       child: _isSaving
                           ? const SizedBox(
                               height: 22,
@@ -593,7 +786,6 @@ class _TournamentSettingsScreenState extends State<TournamentSettingsScreen> {
                                 ),
                               ],
                             ),
-                      onPressed: _isSaving ? null : _saveTournament,
                     ),
                   ],
                 ),

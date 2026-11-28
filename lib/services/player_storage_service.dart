@@ -273,6 +273,9 @@ class PlayerStorageService extends ChangeNotifier {
     double registrationFee = 0.0,
     bool isOpenForRegistration = true,
     String? rules,
+    String? titleSponsor,
+    String? titleSponsorLogo,
+    List<TournamentSponsor>? sponsors,
     bool autoSwitch = true,
   }) async {
     final id = 't_${DateTime.now().millisecondsSinceEpoch}';
@@ -288,6 +291,9 @@ class PlayerStorageService extends ChangeNotifier {
       registrationFee: registrationFee,
       isOpenForRegistration: isOpenForRegistration,
       rules: rules,
+      titleSponsor: titleSponsor,
+      titleSponsorLogo: titleSponsorLogo,
+      sponsors: sponsors,
     );
 
     _tournaments.add(newTourn);
@@ -589,6 +595,10 @@ class PlayerStorageService extends ChangeNotifier {
     }
   }
 
+  bool isPlayerBought(String playerId) {
+    return _teams.any((t) => t.boughtPlayers.any((b) => b.player.id == playerId));
+  }
+
   Future<bool> undoPlayerSale(String playerId) async {
     try {
       bool found = false;
@@ -614,6 +624,90 @@ class PlayerStorageService extends ChangeNotifier {
       debugPrint('Error undoing player sale: $e');
       return false;
     }
+  }
+
+  /// Directly drafts a player into a team without auction procedure.
+  Future<bool> directDraftPlayer({
+    required String teamId,
+    required Player player,
+    required double draftAmount,
+    String? squadRole,
+  }) async {
+    try {
+      final teamIndex = _teams.indexWhere((t) => t.id == teamId);
+      if (teamIndex == -1) return false;
+
+      // Remove from any other team if already bought
+      await undoPlayerSale(player.id);
+      _unsoldPlayerIds.remove(player.id);
+
+      final team = _teams[teamIndex];
+
+      // Enforce unique captain and vice-captain per team
+      final updatedBought = team.boughtPlayers.map((b) {
+        if (squadRole == 'captain' && b.squadRole == 'captain') {
+          return b.copyWith(clearRole: true);
+        }
+        if (squadRole == 'vice_captain' && b.squadRole == 'vice_captain') {
+          return b.copyWith(clearRole: true);
+        }
+        return b;
+      }).toList();
+
+      updatedBought.add(
+        BoughtPlayerInfo(
+          player: player,
+          bidAmount: draftAmount,
+          squadRole: squadRole,
+          isDirectDraft: true,
+        ),
+      );
+
+      _teams[teamIndex] = team.copyWith(boughtPlayers: updatedBought);
+      await _saveTeamsToPrefs();
+      await _saveUnsoldToPrefs();
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('Error direct drafting player: $e');
+      return false;
+    }
+  }
+
+  /// Sets the squad role for a player in a team ('captain', 'vice_captain', 'icon', or null).
+  Future<bool> setPlayerSquadRole(String teamId, String playerId, String? squadRole) async {
+    try {
+      final teamIndex = _teams.indexWhere((t) => t.id == teamId);
+      if (teamIndex == -1) return false;
+
+      final team = _teams[teamIndex];
+      final updatedBought = team.boughtPlayers.map((b) {
+        if (b.player.id == playerId) {
+          return b.copyWith(squadRole: squadRole, clearRole: squadRole == null);
+        }
+        // Unique captain / vice-captain enforcement
+        if (squadRole == 'captain' && b.squadRole == 'captain') {
+          return b.copyWith(clearRole: true);
+        }
+        if (squadRole == 'vice_captain' && b.squadRole == 'vice_captain') {
+          return b.copyWith(clearRole: true);
+        }
+        return b;
+      }).toList();
+
+      _teams[teamIndex] = team.copyWith(boughtPlayers: updatedBought);
+      await _saveTeamsToPrefs();
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('Error setting squad role: $e');
+      return false;
+    }
+  }
+
+  /// Releases a player from a team back to the available pool.
+  Future<bool> releasePlayerFromTeam(String teamId, String playerId) async {
+    return undoPlayerSale(playerId);
   }
 
   List<({Player player, AuctionTeam team, double bidAmount})> getAllSoldPlayersWithTeam() {
