@@ -192,6 +192,59 @@ class _CloudSyncDialogState extends State<CloudSyncDialog> {
                 child: ListView(
                   children: [
                     const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: widget.storage.cloudService.effectiveDatabaseUrl.isNotEmpty
+                            ? Colors.green.shade50
+                            : Colors.amber.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: widget.storage.cloudService.effectiveDatabaseUrl.isNotEmpty
+                              ? Colors.green.shade300
+                              : Colors.amber.shade400,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            widget.storage.cloudService.effectiveDatabaseUrl.isNotEmpty
+                                ? Icons.check_circle_rounded
+                                : Icons.info_outline_rounded,
+                            color: widget.storage.cloudService.effectiveDatabaseUrl.isNotEmpty
+                                ? Colors.green.shade700
+                                : Colors.amber.shade900,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.storage.cloudService.effectiveDatabaseUrl.isNotEmpty
+                                      ? (widget.storage.cloudService.config.databaseUrl.isNotEmpty
+                                          ? 'Connected to Google Firebase Realtime Database'
+                                          : 'Local Realtime Server Active (Port 8080)')
+                                      : 'Database Not Configured Yet',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  widget.storage.cloudService.effectiveDatabaseUrl.isNotEmpty
+                                      ? (widget.storage.cloudService.config.databaseUrl.isNotEmpty
+                                          ? 'Syncing across all devices and spectators via Firebase.'
+                                          : 'Chrome & Edge share the same live database on this computer.')
+                                      : 'Chrome and Edge currently have separate browser storage. Paste your Firebase Realtime Database URL below to sync live across devices!',
+                                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     // Firebase Database URL
                     TextField(
                       controller: _urlController,

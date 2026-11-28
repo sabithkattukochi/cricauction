@@ -17,11 +17,20 @@ class CloudSyncConfig {
     this.databaseUrl = '',
     this.tournamentRoomId = 'cricket_auction_live',
     this.authToken,
-    this.autoSyncEnabled = false,
+    this.autoSyncEnabled = true,
     this.lastSyncedAt,
   });
 
-  bool get isConfigured => databaseUrl.trim().isNotEmpty && tournamentRoomId.trim().isNotEmpty;
+  bool get isConfigured {
+    if (databaseUrl.trim().isNotEmpty && tournamentRoomId.trim().isNotEmpty) return true;
+    if (kIsWeb) {
+      try {
+        final origin = Uri.base.origin;
+        if (origin.contains('localhost') || origin.contains('127.0.0.1')) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
 
   CloudSyncConfig copyWith({
     String? databaseUrl,
@@ -144,7 +153,22 @@ class CloudDatabaseService extends ChangeNotifier {
   CloudSyncConfig get config => _config;
   bool get isSyncing => _isSyncing;
   String? get lastError => _lastError;
-  bool get isConfigured => _config.isConfigured;
+  String get effectiveDatabaseUrl {
+    if (_config.databaseUrl.trim().isNotEmpty) {
+      return _config.databaseUrl.trim();
+    }
+    if (kIsWeb) {
+      try {
+        final origin = Uri.base.origin;
+        if (origin.contains('localhost') || origin.contains('127.0.0.1')) {
+          return origin;
+        }
+      } catch (_) {}
+    }
+    return '';
+  }
+
+  bool get isConfigured => effectiveDatabaseUrl.isNotEmpty && _config.tournamentRoomId.trim().isNotEmpty;
 
   CloudDatabaseService() {
     loadConfig();
@@ -190,7 +214,9 @@ class CloudDatabaseService extends ChangeNotifier {
 
   /// Tests connectivity to the configured Google Database endpoint
   Future<({bool success, String message})> testConnection({String? customUrl, String? customRoom}) async {
-    final targetUrl = customUrl ?? _config.databaseUrl;
+    final targetUrl = (customUrl != null && customUrl.trim().isNotEmpty)
+        ? customUrl.trim()
+        : effectiveDatabaseUrl;
     final targetRoom = customRoom ?? _config.tournamentRoomId;
 
     if (targetUrl.trim().isEmpty) {
@@ -204,11 +230,17 @@ class CloudDatabaseService extends ChangeNotifier {
       // Perform a ping / GET request
       final response = await http.get(uri).timeout(const Duration(seconds: 7));
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        return (success: true, message: 'Connected successfully to Google Firebase! (HTTP ${response.statusCode})');
+        final isLocal = targetUrl.contains('localhost') || targetUrl.contains('127.0.0.1');
+        return (
+          success: true,
+          message: isLocal
+              ? 'Connected successfully to Local Database Server! (Chrome & Edge synced)'
+              : 'Connected successfully to Google Firebase! (HTTP ${response.statusCode})'
+        );
       } else {
         return (
           success: false,
-          message: 'Firebase returned HTTP status ${response.statusCode}: ${response.body.isNotEmpty ? response.body : response.reasonPhrase}'
+          message: 'Database returned HTTP status ${response.statusCode}: ${response.body.isNotEmpty ? response.body : response.reasonPhrase}'
         );
       }
     } catch (e) {
@@ -231,8 +263,9 @@ class CloudDatabaseService extends ChangeNotifier {
 
   /// Pushes the full auction snapshot to the Google Database
   Future<bool> pushAuctionData(CloudAuctionPayload payload, {String? customRoom}) async {
-    if (!_config.isConfigured) {
-      _lastError = 'Google Database URL is not configured';
+    final targetUrl = effectiveDatabaseUrl;
+    if (targetUrl.isEmpty) {
+      _lastError = 'Database URL is not configured';
       notifyListeners();
       return false;
     }
@@ -243,7 +276,7 @@ class CloudDatabaseService extends ChangeNotifier {
 
     try {
       final targetRoom = customRoom ?? getRoomIdForTournament(payload.tournament.id);
-      final endpoint = _normalizeFirebaseEndpoint(_config.databaseUrl, targetRoom);
+      final endpoint = _normalizeFirebaseEndpoint(targetUrl, targetRoom);
       final uri = Uri.parse(endpoint);
 
       final bodyJson = json.encode(payload.toMap());
@@ -259,7 +292,7 @@ class CloudDatabaseService extends ChangeNotifier {
         _lastError = null;
         return true;
       } else {
-        _lastError = 'Firebase error (${response.statusCode}): ${response.body}';
+        _lastError = 'Database error (${response.statusCode}): ${response.body}';
         return false;
       }
     } catch (e) {
@@ -273,7 +306,9 @@ class CloudDatabaseService extends ChangeNotifier {
 
   /// Fetches latest auction snapshot from the Google Database
   Future<CloudAuctionPayload?> pullAuctionData({String? customUrl, String? customRoom}) async {
-    final targetUrl = customUrl ?? _config.databaseUrl;
+    final targetUrl = (customUrl != null && customUrl.trim().isNotEmpty)
+        ? customUrl.trim()
+        : effectiveDatabaseUrl;
     final targetRoom = customRoom ?? _config.tournamentRoomId;
 
     if (targetUrl.trim().isEmpty) return null;
@@ -289,7 +324,7 @@ class CloudDatabaseService extends ChangeNotifier {
       final response = await http.get(uri).timeout(const Duration(seconds: 10));
       if (response.statusCode >= 200 && response.statusCode < 300) {
         if (response.body.trim() == 'null' || response.body.trim().isEmpty) {
-          _lastError = 'No data found at this tournament room in Firebase.';
+          _lastError = 'No data found at this tournament room in Database.';
           return null;
         }
 
@@ -302,7 +337,7 @@ class CloudDatabaseService extends ChangeNotifier {
           return payload;
         }
       } else {
-        _lastError = 'Firebase pull error (${response.statusCode}): ${response.body}';
+        _lastError = 'Database pull error (${response.statusCode}): ${response.body}';
       }
       return null;
     } catch (e) {
@@ -316,10 +351,11 @@ class CloudDatabaseService extends ChangeNotifier {
 
   /// Uploads or updates an individual player in the cloud database immediately
   Future<bool> registerPlayerOnline(Player player, {String? customRoom}) async {
-    if (!_config.isConfigured) return false;
+    final targetUrl = effectiveDatabaseUrl;
+    if (targetUrl.isEmpty) return false;
     try {
       final targetRoom = customRoom ?? _config.tournamentRoomId;
-      final endpoint = _normalizeFirebaseEndpoint(_config.databaseUrl, targetRoom);
+      final endpoint = _normalizeFirebaseEndpoint(targetUrl, targetRoom);
       final baseUrl = endpoint.endsWith('.json') ? endpoint.substring(0, endpoint.length - 5) : endpoint;
       final playerEndpoint = '$baseUrl/players/${player.id}.json';
       final uri = Uri.parse(playerEndpoint);
@@ -346,8 +382,9 @@ class CloudDatabaseService extends ChangeNotifier {
         ? getRoomIdForTournament(tournamentId)
         : _config.tournamentRoomId;
     final tParam = tournamentId != null ? '&tournament=$tournamentId' : '';
-    if (_config.isConfigured) {
-      final dbEncoded = Uri.encodeComponent(_config.databaseUrl);
+    final dbUrl = effectiveDatabaseUrl;
+    if (dbUrl.isNotEmpty) {
+      final dbEncoded = Uri.encodeComponent(dbUrl);
       return '$base/?mode=spectator$tParam&room=$room&db=$dbEncoded';
     }
     return '$base/?mode=spectator$tParam&room=$room';

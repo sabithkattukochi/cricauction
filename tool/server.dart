@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 void main() async {
@@ -20,7 +21,7 @@ void main() async {
   await for (HttpRequest request in server) {
     try {
       request.response.headers.add('Access-Control-Allow-Origin', '*');
-      request.response.headers.add('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+      request.response.headers.add('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
       request.response.headers.add('Access-Control-Allow-Headers', '*');
 
       if (request.method == 'OPTIONS') {
@@ -30,6 +31,70 @@ void main() async {
       }
 
       var path = request.uri.path;
+
+      // Built-in Realtime Database Endpoint for Local Cross-Browser Sync (Chrome <-> Edge <-> Mobile)
+      if (path.startsWith('/tournaments/')) {
+        final dataDir = Directory('${projectDir.path}/.data/tournaments');
+        if (!await dataDir.exists()) {
+          await dataDir.create(recursive: true);
+        }
+
+        final subPath = path.substring('/tournaments/'.length);
+        if (subPath.contains('/players/')) {
+          final parts = subPath.split('/players/');
+          final roomId = parts[0].replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+          final targetFile = File('${dataDir.path}/$roomId.json');
+
+          if (request.method == 'PUT' || request.method == 'POST') {
+            final content = await utf8.decoder.bind(request).join();
+            try {
+              final playerMap = json.decode(content);
+              Map<String, dynamic> currentData = {};
+              if (await targetFile.exists()) {
+                currentData = json.decode(await targetFile.readAsString());
+              }
+              final List<dynamic> players = (currentData['players'] as List<dynamic>?) ?? [];
+              final pId = playerMap['id'];
+              final existingIndex = players.indexWhere((p) => p is Map && p['id'] == pId);
+              if (existingIndex != -1) {
+                players[existingIndex] = playerMap;
+              } else {
+                players.add(playerMap);
+              }
+              currentData['players'] = players;
+              await targetFile.writeAsString(json.encode(currentData));
+            } catch (_) {}
+            request.response.headers.contentType = ContentType.json;
+            request.response.statusCode = HttpStatus.ok;
+            request.response.write(content);
+            await request.response.close();
+            continue;
+          }
+        } else {
+          final cleanFileName = subPath.replaceAll(RegExp(r'[^a-zA-Z0-9_\-\.]'), '_');
+          final targetFile = File('${dataDir.path}/$cleanFileName');
+
+          if (request.method == 'GET') {
+            request.response.headers.contentType = ContentType.json;
+            if (await targetFile.exists()) {
+              await targetFile.openRead().pipe(request.response);
+            } else {
+              request.response.statusCode = HttpStatus.ok;
+              request.response.write('null');
+              await request.response.close();
+            }
+            continue;
+          } else if (request.method == 'PUT' || request.method == 'POST') {
+            final content = await utf8.decoder.bind(request).join();
+            await targetFile.writeAsString(content);
+            request.response.headers.contentType = ContentType.json;
+            request.response.statusCode = HttpStatus.ok;
+            request.response.write(content);
+            await request.response.close();
+            continue;
+          }
+        }
+      }
       if (path == '/' || path.isEmpty) {
         path = '/index.html';
       }

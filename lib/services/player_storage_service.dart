@@ -188,6 +188,11 @@ class PlayerStorageService extends ChangeNotifier {
 
       // 3. Load active tournament's data
       await _loadActiveTournamentData(prefs);
+
+      // 4. If cloud database is configured or local server is active, pull latest database snapshot
+      if (cloudService.isConfigured) {
+        await pullFromCloud();
+      }
     } catch (e) {
       debugPrint('Error loading data: $e');
       _tournaments = [TournamentInfo.defaultTournament()];
@@ -1072,12 +1077,10 @@ class PlayerStorageService extends ChangeNotifier {
         _players = existingMap.values.toList();
         await _savePlayersToPrefs();
 
-        if (!isAdminLoggedIn) {
-          _teams = payload.teams;
-          _unsoldPlayerIds = payload.unsoldPlayerIds;
-          _excludedPlayerIds = payload.excludedPlayerIds;
-          await _saveCurrentTournamentData();
-        }
+        _teams = payload.teams;
+        _unsoldPlayerIds = payload.unsoldPlayerIds;
+        _excludedPlayerIds = payload.excludedPlayerIds;
+        await _saveCurrentTournamentData();
       } else {
         // Save to target tournament's isolated keys without touching active tournament
         final prefs = await SharedPreferences.getInstance();
