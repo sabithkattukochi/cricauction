@@ -424,6 +424,79 @@ void main() {
 
       expect(find.text('LIVE SPECTATOR VIEW • NON-EDITABLE AUCTION STREAM'), findsWidgets);
     });
+
+    test('Multi-tournament management: create, switch, data isolation, and URLs', () async {
+      final storage = PlayerStorageService();
+      await storage.loadData();
+
+      // Default tournament exists
+      expect(storage.allTournaments.isNotEmpty, isTrue);
+      final defaultT = storage.tournament;
+
+      // Add a player to default tournament
+      final p1 = Player(
+        id: 'p_default_1',
+        name: 'Default Player 1',
+        place: 'Kozhikode',
+        phoneNumber: '9998887771',
+        category: PlayingCategory.batter,
+        jerseySize: JerseySize.large,
+        jerseyNumber: '10',
+      );
+      await storage.addPlayer(p1);
+      expect(storage.players.any((p) => p.id == 'p_default_1'), isTrue);
+
+      // Create a brand new tournament
+      final newTournament = await storage.createTournament(
+        name: 'Kerala Premier League',
+        venue: 'Kochi Stadium',
+        startDate: DateTime(2026, 3, 1),
+        endDate: DateTime(2026, 3, 10),
+        registrationFee: 250.0,
+        organizer: 'Kerala Cricket Board',
+      );
+      expect(storage.allTournaments.any((t) => t.id == newTournament.id), isTrue);
+
+      // Switch to new tournament
+      await storage.switchTournament(newTournament.id);
+      expect(storage.activeTournamentId, newTournament.id);
+      expect(storage.tournament.name, 'Kerala Premier League');
+
+      // Verify data isolation: new tournament does not have default tournament player
+      expect(storage.players.any((p) => p.id == 'p_default_1'), isFalse);
+
+      // Add a player to new tournament
+      final p2 = Player(
+        id: 'p_kpl_1',
+        name: 'KPL Star',
+        place: 'Kochi',
+        phoneNumber: '9998887772',
+        category: PlayingCategory.allrounder,
+        jerseySize: JerseySize.medium,
+        jerseyNumber: '07',
+      );
+      await storage.addPlayer(p2);
+      expect(storage.players.any((p) => p.id == 'p_kpl_1'), isTrue);
+
+      // Switch back to default tournament
+      await storage.switchTournament(defaultT.id);
+      expect(storage.activeTournamentId, defaultT.id);
+      expect(storage.players.any((p) => p.id == 'p_default_1'), isTrue);
+      expect(storage.players.any((p) => p.id == 'p_kpl_1'), isFalse);
+
+      // Verify URL generators
+      final regUrl = storage.getShareableRegistrationUrl(newTournament.id);
+      expect(regUrl, contains('tournament=${newTournament.id}'));
+
+      final specUrl = storage.getShareableSpectatorUrl(newTournament.id);
+      expect(specUrl, contains('tournament=${newTournament.id}'));
+      expect(specUrl, contains('mode=spectator'));
+
+      // Delete new tournament
+      final deleted = await storage.deleteTournament(newTournament.id);
+      expect(deleted, isTrue);
+      expect(storage.allTournaments.any((t) => t.id == newTournament.id), isFalse);
+    });
   });
 }
 

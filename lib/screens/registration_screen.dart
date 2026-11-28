@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/player_model.dart';
 import '../services/player_storage_service.dart';
-import '../widgets/cricket_jersey_widget.dart';
 import '../widgets/player_id_card_dialog.dart';
+import '../widgets/tournament_manager_dialog.dart';
 
 class RegistrationScreen extends StatefulWidget {
   final PlayerStorageService storage;
@@ -194,6 +194,19 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   Future<void> _submitForm() async {
+    final isEditing = widget.initialPlayer != null;
+    final tournament = widget.storage.tournament;
+    if (!isEditing && !tournament.isOpenForRegistration && !widget.storage.isAdminLoggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Registrations for this tournament are currently closed.'),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     if (!_formKey.currentState!.validate()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -207,7 +220,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
     setState(() => _isSubmitting = true);
 
-    final isEditing = widget.initialPlayer != null;
     final id = isEditing ? widget.initialPlayer!.id : 'player_${DateTime.now().millisecondsSinceEpoch}';
 
     final player = Player(
@@ -395,6 +407,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isEditing = widget.initialPlayer != null;
+    final isRegClosed = !isEditing && !widget.storage.tournament.isOpenForRegistration && !widget.storage.isAdminLoggedIn;
 
     return Scaffold(
       appBar: isEditing
@@ -615,15 +628,15 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     // Submit Button
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: theme.colorScheme.primary,
+                        backgroundColor: isRegClosed ? Colors.grey.shade400 : theme.colorScheme.primary,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 16),
-                        elevation: 3,
+                        elevation: isRegClosed ? 0 : 3,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      onPressed: _isSubmitting ? null : _submitForm,
+                      onPressed: (_isSubmitting || isRegClosed) ? null : _submitForm,
                       child: _isSubmitting
                           ? const SizedBox(
                               height: 22,
@@ -633,10 +646,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           : Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(isEditing ? Icons.save_rounded : Icons.app_registration_rounded),
+                                Icon(isRegClosed
+                                    ? Icons.lock_outline_rounded
+                                    : (isEditing ? Icons.save_rounded : Icons.app_registration_rounded)),
                                 const SizedBox(width: 10),
                                 Text(
-                                  isEditing ? 'UPDATE PLAYER PROFILE' : 'COMPLETE REGISTRATION',
+                                  isRegClosed
+                                      ? 'REGISTRATIONS CLOSED'
+                                      : (isEditing ? 'UPDATE PLAYER PROFILE' : 'COMPLETE REGISTRATION'),
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
@@ -660,82 +677,247 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   Widget _buildHeroHeader(bool isEditing) {
     final tournament = widget.storage.tournament;
     final slNo = isEditing && widget.initialPlayer != null ? widget.storage.getPlayerSlNo(widget.initialPlayer!) : widget.storage.players.length + 1;
+    final isOpen = tournament.isOpenForRegistration;
+    final hasMultipleTournaments = widget.storage.allTournaments.length > 1;
+    final hasOrganizer = tournament.organizer?.isNotEmpty ?? false;
+    final hasRules = tournament.rules?.isNotEmpty ?? false;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF0F5A38),
-            Color(0xFF062B1A),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F5A38).withValues(alpha: 0.28),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFF0F5A38),
+                Color(0xFF062B1A),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F5A38).withValues(alpha: 0.28),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          // Tournament Logo or Cricket Icon
-          _buildTournamentLogoThumb(tournament.logoBase64),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Tournament Logo or Cricket Icon
+                  _buildTournamentLogoThumb(tournament.logoBase64),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFD700),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                isEditing ? 'EDITING SL NO. #$slNo' : 'REGISTERING SL NO. #$slNo',
+                                style: const TextStyle(
+                                  color: Colors.black,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isOpen ? Colors.teal.shade700 : Colors.red.shade700,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    isOpen ? Icons.check_circle_rounded : Icons.lock_rounded,
+                                    size: 10,
+                                    color: Colors.white,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    isOpen ? 'REGISTRATION OPEN' : 'REGISTRATION CLOSED',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (tournament.registrationFee > 0)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.shade100,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  'FEE: \u20B9${tournament.registrationFee.toInt()}',
+                                  style: TextStyle(
+                                    color: Colors.amber.shade900,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          tournament.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${tournament.venue} • ${_formatBannerDate(tournament.startDate)} - ${_formatBannerDate(tournament.endDate)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.82),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (hasOrganizer || hasRules || hasMultipleTournaments) ...[
+                const SizedBox(height: 12),
+                const Divider(color: Colors.white24, height: 1),
+                const SizedBox(height: 8),
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFD700),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        isEditing ? 'EDITING SL NO. #$slNo' : 'REGISTERING SL NO. #$slNo',
-                        style: const TextStyle(
-                          color: Colors.black,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.5,
+                    if (hasOrganizer)
+                      Expanded(
+                        child: Text(
+                          'By: ${tournament.organizer}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 11),
                         ),
                       ),
-                    ),
+                    if (hasRules)
+                      InkWell(
+                        onTap: () {
+                          showDialog(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                              title: Row(
+                                children: [
+                                  const Icon(Icons.gavel_rounded, color: Color(0xFF0F5A38)),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: Text('${tournament.name} Rules')),
+                                ],
+                              ),
+                              content: SingleChildScrollView(
+                                child: Text(
+                                  tournament.rules ?? '',
+                                  style: const TextStyle(fontSize: 13, height: 1.5),
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(),
+                                  child: const Text('Close'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(Icons.rule_rounded, size: 14, color: Color(0xFFFFD700)),
+                              SizedBox(width: 4),
+                              Text(
+                                'View Rules',
+                                style: TextStyle(color: Color(0xFFFFD700), fontSize: 11.5, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (hasMultipleTournaments) ...[
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: () => TournamentManagerDialog.show(context, widget.storage),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(Icons.swap_horiz_rounded, size: 14, color: Colors.white),
+                              SizedBox(width: 4),
+                              Text(
+                                'Switch',
+                                style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  tournament.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${tournament.venue} • ${_formatBannerDate(tournament.startDate)} - ${_formatBannerDate(tournament.endDate)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.82),
-                    fontSize: 12,
+              ],
+            ],
+          ),
+        ),
+        if (!isOpen && !isEditing)
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.red.shade900,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline, color: Colors.white, size: 20),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Player registrations for this tournament are currently closed by the organizer.',
+                    style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -777,60 +959,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         Icons.sports_cricket_rounded,
         color: Color(0xFFFFD700),
         size: 26,
-      ),
-    );
-  }
-
-  Widget _buildLiveJerseySection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.visibility_outlined, size: 18, color: Colors.teal.shade700),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Live Jersey Kit Preview',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.teal.shade100,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'Size: ${_selectedJerseySize.shortCode}',
-                  style: TextStyle(
-                    color: Colors.teal.shade900,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          CricketJerseyWidget(
-            playerName: _nameController.text,
-            jerseyNumber: _jerseyNumberController.text,
-            category: _selectedCategory,
-            width: 190,
-            height: 220,
-            isInteractive: true,
-          ),
-        ],
       ),
     );
   }
@@ -1001,7 +1129,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           children: [
             Text(
               category.icon,
-              style: const TextStyle(fontSize: 22),
+              style: const TextStyle(
+                fontSize: 22,
+                fontFamilyFallback: kEmojiFontFallback,
+              ),
             ),
             const SizedBox(width: 8),
             Text(

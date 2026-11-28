@@ -1,6 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 
+const List<String> kEmojiFontFallback = [
+  'Noto Color Emoji',
+  'Segoe UI Emoji',
+  'Apple Color Emoji',
+];
+
 enum PlayingCategory {
   batter('Batter', '🏏', Icons.sports_cricket, 'BAT', Colors.teal),
   bowler('Bowler', '🎳', Icons.sports_baseball, 'BOWL', Colors.deepOrange),
@@ -15,6 +21,16 @@ enum PlayingCategory {
   final MaterialColor color;
 
   const PlayingCategory(this.label, this.icon, this.materialIcon, this.shortCode, this.color);
+
+  Widget buildIconWidget({double size = 16, Color? color}) {
+    return Text(
+      icon,
+      style: TextStyle(
+        fontSize: size,
+        fontFamilyFallback: kEmojiFontFallback,
+      ),
+    );
+  }
 
   static PlayingCategory fromString(String value) {
     return PlayingCategory.values.firstWhere(

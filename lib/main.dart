@@ -10,6 +10,7 @@ import 'screens/tournament_settings_screen.dart';
 import 'services/player_storage_service.dart';
 import 'widgets/admin_login_dialog.dart';
 import 'widgets/cloud_sync_dialog.dart';
+import 'widgets/tournament_manager_dialog.dart';
 import 'widgets/tournament_stats_sheet.dart';
 
 void main() async {
@@ -118,6 +119,21 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
     } else {
       _isSpectatorMode = _checkUrlForSpectator();
     }
+    _checkUrlForTournament();
+  }
+
+  void _checkUrlForTournament() {
+    try {
+      if (kIsWeb) {
+        final query = Uri.base.queryParameters;
+        final tId = query['tournament'] ?? query['t'];
+        if (tId != null && tId.isNotEmpty) {
+          _storageService.switchTournament(tId);
+        }
+      }
+    } catch (e) {
+      debugPrint('Error inspecting tournament URL params: $e');
+    }
   }
 
   bool _checkUrlForSpectator() {
@@ -185,7 +201,7 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
   }
 
   void _copySpectatorLink() {
-    final spectatorUrl = _storageService.cloudService.getPublicSpectatorUrl();
+    final spectatorUrl = _storageService.getShareableSpectatorUrl();
     Clipboard.setData(ClipboardData(text: spectatorUrl));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -198,6 +214,196 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
         ),
         backgroundColor: const Color(0xFF0F5A38),
         behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  void _showShareTournamentLinksModal() {
+    final t = _storageService.tournament;
+    final regUrl = _storageService.getShareableRegistrationUrl(t.id);
+    final specUrl = _storageService.getShareableSpectatorUrl(t.id);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.share_rounded, color: Color(0xFF0F5A38), size: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Share "${t.name}"',
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                      const Text(
+                        'Direct links for player registration and spectator view',
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            const Divider(height: 24),
+            // Registration Link Card
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0F5A38).withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFF0F5A38).withValues(alpha: 0.2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.how_to_reg_rounded, color: Color(0xFF0F5A38), size: 18),
+                      SizedBox(width: 8),
+                      Text(
+                        'Player Registration Link',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F5A38)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Players opening this link will directly register for "${t.name}".',
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.grey.shade300),
+                          ),
+                          child: Text(
+                            regUrl,
+                            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0F5A38),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        ),
+                        icon: const Icon(Icons.copy_rounded, size: 14),
+                        label: const Text('Copy', style: TextStyle(fontSize: 12)),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: regUrl));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Copied Registration Link to clipboard!'),
+                              backgroundColor: Color(0xFF0F5A38),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            // Spectator Link Card
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.amber.shade300),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.visibility_rounded, color: Colors.amber.shade900, size: 18),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Public Spectator Stream Link',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.amber.shade900),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Spectators can view team squads and the live auction in real-time (read-only).',
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.grey.shade300),
+                          ),
+                          child: Text(
+                            specUrl,
+                            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.amber.shade800,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        ),
+                        icon: const Icon(Icons.copy_rounded, size: 14),
+                        label: const Text('Copy', style: TextStyle(fontSize: 12)),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: specUrl));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Copied Public Spectator Link to clipboard!'),
+                              backgroundColor: Color(0xFF0F5A38),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -247,24 +453,45 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
                   child: _buildAppBarLogo(tournament.logoBase64),
                 ),
               ),
-              title: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    tournament.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              title: InkWell(
+                onTap: () => TournamentManagerDialog.show(context, _storageService),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              tournament.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.arrow_drop_down, color: Colors.amberAccent, size: 20),
+                        ],
+                      ),
+                      const Text(
+                        'Live Spectator Stream • Read-Only',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: Colors.amberAccent, fontWeight: FontWeight.bold),
+                      ),
+                    ],
                   ),
-                  const Text(
-                    'Live Spectator Stream • Read-Only',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: Colors.amberAccent, fontWeight: FontWeight.bold),
-                  ),
-                ],
+                ),
               ),
               actions: [
+                IconButton(
+                  icon: const Icon(Icons.emoji_events_outlined),
+                  tooltip: 'Switch Tournament',
+                  onPressed: () => TournamentManagerDialog.show(context, _storageService),
+                ),
                 if (_storageService.cloudService.config.isConfigured)
                   IconButton(
                     icon: const Icon(Icons.sync_rounded),
@@ -371,27 +598,49 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
                 child: _buildAppBarLogo(tournament.logoBase64),
               ),
             ),
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tournament.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            title: InkWell(
+              onTap: () => TournamentManagerDialog.show(context, _storageService),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            tournament.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_drop_down, color: Colors.amberAccent, size: 20),
+                      ],
+                    ),
+                    Text(
+                      isAdmin
+                          ? '${tournament.venue} • $totalPlayers Players'
+                          : 'Player Registration Portal',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: Colors.white70, fontWeight: FontWeight.normal),
+                    ),
+                  ],
                 ),
-                Text(
-                  isAdmin
-                      ? '${tournament.venue} • $totalPlayers Players'
-                      : 'Player Registration Portal',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: Colors.white70, fontWeight: FontWeight.normal),
-                ),
-              ],
+              ),
             ),
             actions: [
               if (!isAdmin) ...[
+                if (_storageService.allTournaments.length > 1)
+                  IconButton(
+                    icon: const Icon(Icons.swap_horiz_rounded),
+                    tooltip: 'Switch Tournament',
+                    onPressed: () => TournamentManagerDialog.show(context, _storageService),
+                  ),
                 // Public / Player View: Live Spectator Peek Button
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
@@ -473,6 +722,18 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
                     ),
                   ),
                 ),
+                // Tournaments Manager button
+                IconButton(
+                  icon: const Icon(Icons.emoji_events_rounded),
+                  tooltip: 'Tournaments Manager (Switch / Create)',
+                  onPressed: () => TournamentManagerDialog.show(context, _storageService),
+                ),
+                // Share Tournament Links button
+                IconButton(
+                  icon: const Icon(Icons.share_rounded),
+                  tooltip: 'Share Tournament Links',
+                  onPressed: _showShareTournamentLinksModal,
+                ),
                 // Team Squads button
                 IconButton(
                   icon: const Icon(Icons.groups_rounded),
@@ -511,7 +772,11 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
                 PopupMenuButton<String>(
                   icon: const Icon(Icons.more_vert),
                   onSelected: (val) {
-                    if (val == 'squads') {
+                    if (val == 'tournaments') {
+                      TournamentManagerDialog.show(context, _storageService);
+                    } else if (val == 'share_tournament') {
+                      _showShareTournamentLinksModal();
+                    } else if (val == 'squads') {
                       setState(() => _currentIndex = 3);
                     } else if (val == 'cloud_sync') {
                       CloudSyncDialog.show(context, _storageService);
@@ -554,6 +819,27 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
                     }
                   },
                   itemBuilder: (ctx) => [
+                    const PopupMenuItem(
+                      value: 'tournaments',
+                      child: Row(
+                        children: [
+                          Icon(Icons.emoji_events_rounded, size: 20, color: Color(0xFF0F5A38)),
+                          SizedBox(width: 10),
+                          Text('Manage Tournaments'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'share_tournament',
+                      child: Row(
+                        children: [
+                          Icon(Icons.share_rounded, size: 20, color: Color(0xFF0F5A38)),
+                          SizedBox(width: 10),
+                          Text('Share Tournament Links'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
                     const PopupMenuItem(
                       value: 'squads',
                       child: Row(

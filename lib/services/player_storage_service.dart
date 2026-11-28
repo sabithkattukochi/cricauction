@@ -8,31 +8,59 @@ import '../models/tournament_model.dart';
 import 'cloud_database_service.dart';
 
 class PlayerStorageService extends ChangeNotifier {
-  static const String _storageKey = 'cricket_registered_players_v1';
-  static const String _tournamentKey = 'cricket_tournament_info_v1';
-  static const String _teamsKey = 'cricket_auction_teams_v1';
-  static const String _unsoldKey = 'cricket_auction_unsold_v1';
-  static const String _excludedKey = 'cricket_auction_excluded_v1';
-  static const String _displaySettingsKey = 'cricket_auction_display_settings_v1';
+  // Multi-tournament master keys
+  static const String _tournamentsListKey = 'cricket_tournaments_list_v2';
+  static const String _activeTournamentIdKey = 'cricket_active_tournament_id_v2';
+
+  // Admin authentication keys
   static const String _adminPinKey = 'cricket_admin_pin_v1';
   static const String _adminSessionKey = 'cricket_admin_session_v1';
 
+  // Legacy keys for fallback & auto-migration
+  static const String _legacyStorageKey = 'cricket_registered_players_v1';
+  static const String _legacyTournamentKey = 'cricket_tournament_info_v1';
+  static const String _legacyTeamsKey = 'cricket_auction_teams_v1';
+  static const String _legacyUnsoldKey = 'cricket_auction_unsold_v1';
+  static const String _legacyExcludedKey = 'cricket_auction_excluded_v1';
+  static const String _legacyDisplaySettingsKey = 'cricket_auction_display_settings_v1';
+
+  // Helper key generators for per-tournament scoped storage
+  String _playersKeyFor(String id) => 'cricket_t_${id}_players_v2';
+  String _teamsKeyFor(String id) => 'cricket_t_${id}_teams_v2';
+  String _unsoldKeyFor(String id) => 'cricket_t_${id}_unsold_v2';
+  String _excludedKeyFor(String id) => 'cricket_t_${id}_excluded_v2';
+  String _displaySettingsKeyFor(String id) => 'cricket_t_${id}_display_settings_v2';
+
   final CloudDatabaseService cloudService = CloudDatabaseService();
 
+  // Multi-tournament state
+  List<TournamentInfo> _tournaments = [];
+  String _activeTournamentId = 'default_tournament';
+
+  // Active tournament scoped state
   List<Player> _players = [];
-  TournamentInfo _tournament = TournamentInfo.defaultTournament();
   List<AuctionTeam> _teams = AuctionTeam.defaultTeams();
   List<String> _unsoldPlayerIds = [];
   List<String> _excludedPlayerIds = [];
   PostSpinDisplaySettings _displaySettings = const PostSpinDisplaySettings();
+
+  // Global admin security state
   String _adminPin = '1234';
   bool _isAdminLoggedIn = false;
   bool? _adminSessionOverride;
 
   bool _isLoading = true;
 
+  // Getters
   List<Player> get players => List.unmodifiable(_players);
-  TournamentInfo get tournament => _tournament;
+  TournamentInfo get tournament {
+    final idx = _tournaments.indexWhere((t) => t.id == _activeTournamentId);
+    if (idx != -1) return _tournaments[idx];
+    if (_tournaments.isNotEmpty) return _tournaments.first;
+    return TournamentInfo.defaultTournament();
+  }
+  List<TournamentInfo> get allTournaments => List.unmodifiable(_tournaments);
+  String get activeTournamentId => _activeTournamentId;
   List<AuctionTeam> get teams => List.unmodifiable(_teams);
   List<String> get unsoldPlayerIds => List.unmodifiable(_unsoldPlayerIds);
   List<String> get excludedPlayerIds => List.unmodifiable(_excludedPlayerIds);
@@ -61,76 +89,86 @@ class PlayerStorageService extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
 
-      // 1. Load Tournament Details
-      final String? tournamentJson = prefs.getString(_tournamentKey);
-      if (tournamentJson != null && tournamentJson.isNotEmpty) {
-        try {
-          _tournament = TournamentInfo.fromJson(tournamentJson);
-        } catch (e) {
-          debugPrint('Error parsing tournament info: $e');
-          _tournament = TournamentInfo.defaultTournament();
-        }
-      } else {
-        _tournament = TournamentInfo.defaultTournament();
-        await _saveTournamentToPrefs();
-      }
-
-      // 2. Load Players
-      final String? jsonString = prefs.getString(_storageKey);
-      if (jsonString != null && jsonString.isNotEmpty) {
-        final List<dynamic> decoded = json.decode(jsonString);
-        _players = decoded.map((item) => Player.fromMap(item as Map<String, dynamic>)).toList();
-      } else {
-        _players = _getInitialSamplePlayers();
-        await _savePlayersToPrefs();
-      }
-
-      // 3. Load Auction Teams
-      final String? teamsJson = prefs.getString(_teamsKey);
-      if (teamsJson != null && teamsJson.isNotEmpty) {
-        try {
-          final List<dynamic> decoded = json.decode(teamsJson);
-          _teams = decoded.map((item) => AuctionTeam.fromMap(item as Map<String, dynamic>)).toList();
-        } catch (e) {
-          debugPrint('Error parsing teams: $e');
-          _teams = AuctionTeam.defaultTeams();
-        }
-      } else {
-        _teams = AuctionTeam.defaultTeams();
-        await _saveTeamsToPrefs();
-      }
-
-      // 4. Load Unsold Player IDs
-      final List<String>? unsoldList = prefs.getStringList(_unsoldKey);
-      if (unsoldList != null) {
-        _unsoldPlayerIds = List.from(unsoldList);
-      } else {
-        _unsoldPlayerIds = [];
-      }
-
-      // 5. Load Excluded from Auction Player IDs
-      final List<String>? excludedList = prefs.getStringList(_excludedKey);
-      if (excludedList != null) {
-        _excludedPlayerIds = List.from(excludedList);
-      } else {
-        _excludedPlayerIds = [];
-      }
-
-      // 6. Load Post-Spin Display Settings
-      final String? displayJson = prefs.getString(_displaySettingsKey);
-      if (displayJson != null && displayJson.isNotEmpty) {
-        _displaySettings = PostSpinDisplaySettings.fromJson(displayJson);
-      } else {
-        _displaySettings = const PostSpinDisplaySettings();
-      }
-
-      // 7. Load Admin PIN & Session
+      // 1. Load Admin credentials
       _adminPin = prefs.getString(_adminPinKey) ?? '1234';
       _isAdminLoggedIn = prefs.getBool(_adminSessionKey) ?? false;
+
+      // 2. Load Master Tournaments List
+      final String? tournamentsJson = prefs.getString(_tournamentsListKey);
+      if (tournamentsJson != null && tournamentsJson.isNotEmpty) {
+        try {
+          final List<dynamic> decoded = json.decode(tournamentsJson);
+          _tournaments = decoded.map((m) => TournamentInfo.fromMap(m as Map<String, dynamic>)).toList();
+        } catch (e) {
+          debugPrint('Error decoding tournaments list: $e');
+          _tournaments = [];
+        }
+      }
+
+      // If no tournaments list exists, seamlessly migrate from legacy single tournament storage
+      if (_tournaments.isEmpty) {
+        TournamentInfo defaultTourn;
+        final String? legacyTournJson = prefs.getString(_legacyTournamentKey);
+        if (legacyTournJson != null && legacyTournJson.isNotEmpty) {
+          try {
+            defaultTourn = TournamentInfo.fromJson(legacyTournJson);
+          } catch (_) {
+            defaultTourn = TournamentInfo.defaultTournament();
+          }
+        } else {
+          defaultTourn = TournamentInfo.defaultTournament();
+        }
+
+        _tournaments = [defaultTourn];
+        _activeTournamentId = defaultTourn.id;
+        await _saveTournamentsListToPrefs();
+
+        // Migrate legacy players into default tournament key
+        final String? legacyPlayers = prefs.getString(_legacyStorageKey);
+        if (legacyPlayers != null && legacyPlayers.isNotEmpty) {
+          await prefs.setString(_playersKeyFor(_activeTournamentId), legacyPlayers);
+        }
+
+        // Migrate legacy teams into default tournament key
+        final String? legacyTeams = prefs.getString(_legacyTeamsKey);
+        if (legacyTeams != null && legacyTeams.isNotEmpty) {
+          await prefs.setString(_teamsKeyFor(_activeTournamentId), legacyTeams);
+        }
+
+        // Migrate legacy unsold list
+        final List<String>? legacyUnsold = prefs.getStringList(_legacyUnsoldKey);
+        if (legacyUnsold != null) {
+          await prefs.setStringList(_unsoldKeyFor(_activeTournamentId), legacyUnsold);
+        }
+
+        // Migrate legacy excluded list
+        final List<String>? legacyExcluded = prefs.getStringList(_legacyExcludedKey);
+        if (legacyExcluded != null) {
+          await prefs.setStringList(_excludedKeyFor(_activeTournamentId), legacyExcluded);
+        }
+
+        // Migrate legacy display settings
+        final String? legacyDisplay = prefs.getString(_legacyDisplaySettingsKey);
+        if (legacyDisplay != null) {
+          await prefs.setString(_displaySettingsKeyFor(_activeTournamentId), legacyDisplay);
+        }
+      } else {
+        // Load active tournament ID or default to first
+        final storedActiveId = prefs.getString(_activeTournamentIdKey);
+        if (storedActiveId != null && _tournaments.any((t) => t.id == storedActiveId)) {
+          _activeTournamentId = storedActiveId;
+        } else {
+          _activeTournamentId = _tournaments.first.id;
+        }
+      }
+
+      // 3. Load active tournament's data
+      await _loadActiveTournamentData(prefs);
     } catch (e) {
       debugPrint('Error loading data: $e');
+      _tournaments = [TournamentInfo.defaultTournament()];
+      _activeTournamentId = _tournaments.first.id;
       _players = _getInitialSamplePlayers();
-      _tournament = TournamentInfo.defaultTournament();
       _teams = AuctionTeam.defaultTeams();
       _unsoldPlayerIds = [];
       _excludedPlayerIds = [];
@@ -140,6 +178,291 @@ class PlayerStorageService extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> _loadActiveTournamentData(SharedPreferences prefs) async {
+    // 1. Load Players for active tournament
+    final String? playersJson = prefs.getString(_playersKeyFor(_activeTournamentId));
+    if (playersJson != null && playersJson.isNotEmpty) {
+      try {
+        final List<dynamic> decoded = json.decode(playersJson);
+        _players = decoded.map((item) => Player.fromMap(item as Map<String, dynamic>)).toList();
+      } catch (e) {
+        debugPrint('Error decoding players for $_activeTournamentId: $e');
+        _players = [];
+      }
+    } else {
+      // If default tournament has no players, initialize with sample players
+      if (_activeTournamentId == 'default_tournament') {
+        _players = _getInitialSamplePlayers();
+        await _savePlayersToPrefs();
+      } else {
+        _players = [];
+      }
+    }
+
+    // 2. Load Teams for active tournament
+    final String? teamsJson = prefs.getString(_teamsKeyFor(_activeTournamentId));
+    if (teamsJson != null && teamsJson.isNotEmpty) {
+      try {
+        final List<dynamic> decoded = json.decode(teamsJson);
+        _teams = decoded.map((item) => AuctionTeam.fromMap(item as Map<String, dynamic>)).toList();
+      } catch (e) {
+        debugPrint('Error decoding teams for $_activeTournamentId: $e');
+        _teams = AuctionTeam.defaultTeams();
+      }
+    } else {
+      _teams = AuctionTeam.defaultTeams();
+      await _saveTeamsToPrefs();
+    }
+
+    // 3. Load Unsold players
+    final List<String>? unsold = prefs.getStringList(_unsoldKeyFor(_activeTournamentId));
+    _unsoldPlayerIds = unsold != null ? List.from(unsold) : [];
+
+    // 4. Load Excluded players
+    final List<String>? excluded = prefs.getStringList(_excludedKeyFor(_activeTournamentId));
+    _excludedPlayerIds = excluded != null ? List.from(excluded) : [];
+
+    // 5. Load Display Settings
+    final String? displayJson = prefs.getString(_displaySettingsKeyFor(_activeTournamentId));
+    if (displayJson != null && displayJson.isNotEmpty) {
+      try {
+        _displaySettings = PostSpinDisplaySettings.fromJson(displayJson);
+      } catch (_) {
+        _displaySettings = const PostSpinDisplaySettings();
+      }
+    } else {
+      _displaySettings = const PostSpinDisplaySettings();
+    }
+  }
+
+  // --- MULTI-TOURNAMENT MANAGEMENT ---
+
+  /// Switches active tournament, saving current tournament data and loading target tournament data.
+  Future<void> switchTournament(String tournamentId) async {
+    if (_tournaments.isEmpty) return;
+    if (_activeTournamentId == tournamentId) return;
+    final targetExists = _tournaments.any((t) => t.id == tournamentId);
+    if (!targetExists) return;
+
+    // 1. Save current tournament's data
+    await _saveCurrentTournamentData();
+
+    // 2. Switch active ID
+    _activeTournamentId = tournamentId;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_activeTournamentIdKey, tournamentId);
+
+    // 3. Load target tournament's data
+    await _loadActiveTournamentData(prefs);
+
+    notifyListeners();
+  }
+
+  /// Creates a new tournament with its own isolated roster, teams, and auction state.
+  Future<TournamentInfo> createTournament({
+    required String name,
+    required String venue,
+    required DateTime startDate,
+    required DateTime endDate,
+    String? organizer,
+    String? contactPhone,
+    String? logoBase64,
+    double registrationFee = 0.0,
+    bool isOpenForRegistration = true,
+    String? rules,
+    bool autoSwitch = true,
+  }) async {
+    final id = 't_${DateTime.now().millisecondsSinceEpoch}';
+    final newTourn = TournamentInfo(
+      id: id,
+      name: name,
+      venue: venue,
+      startDate: startDate,
+      endDate: endDate,
+      organizer: organizer,
+      contactPhone: contactPhone,
+      logoBase64: logoBase64,
+      registrationFee: registrationFee,
+      isOpenForRegistration: isOpenForRegistration,
+      rules: rules,
+    );
+
+    _tournaments.add(newTourn);
+    await _saveTournamentsListToPrefs();
+
+    // Initialize isolated storage for new tournament
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_playersKeyFor(id), json.encode([]));
+    await prefs.setString(_teamsKeyFor(id), json.encode(AuctionTeam.defaultTeams().map((t) => t.toMap()).toList()));
+    await prefs.setStringList(_unsoldKeyFor(id), []);
+    await prefs.setStringList(_excludedKeyFor(id), []);
+    await prefs.setString(_displaySettingsKeyFor(id), const PostSpinDisplaySettings().toJson());
+
+    if (autoSwitch) {
+      await switchTournament(id);
+    } else {
+      notifyListeners();
+    }
+    return newTourn;
+  }
+
+  /// Updates tournament metadata (name, venue, dates, fee, rules, logo, open/closed status).
+  Future<bool> updateTournament(TournamentInfo info) async {
+    try {
+      final idx = _tournaments.indexWhere((t) => t.id == info.id);
+      if (idx != -1) {
+        _tournaments[idx] = info;
+      } else {
+        _tournaments.add(info);
+      }
+      await _saveTournamentsListToPrefs();
+      notifyListeners();
+      _triggerAutoSyncIfEnabled();
+      return true;
+    } catch (e) {
+      debugPrint('Error updating tournament: $e');
+      return false;
+    }
+  }
+
+  /// Deletes a tournament and cleans up all its data.
+  Future<bool> deleteTournament(String tournamentId) async {
+    if (_tournaments.length <= 1) {
+      return false; // Cannot delete only tournament
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_playersKeyFor(tournamentId));
+      await prefs.remove(_teamsKeyFor(tournamentId));
+      await prefs.remove(_unsoldKeyFor(tournamentId));
+      await prefs.remove(_excludedKeyFor(tournamentId));
+      await prefs.remove(_displaySettingsKeyFor(tournamentId));
+
+      _tournaments.removeWhere((t) => t.id == tournamentId);
+      await _saveTournamentsListToPrefs();
+
+      if (_activeTournamentId == tournamentId) {
+        final nextId = _tournaments.first.id;
+        await switchTournament(nextId);
+      } else {
+        notifyListeners();
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Error deleting tournament: $e');
+      return false;
+    }
+  }
+
+  /// Generates a shareable URL directly linking to this tournament's registration form.
+  String getShareableRegistrationUrl([String? tournamentId]) {
+    final tId = tournamentId ?? _activeTournamentId;
+    if (kIsWeb) {
+      try {
+        final origin = Uri.base.origin;
+        return '$origin/?tournament=$tId';
+      } catch (_) {}
+    }
+    return 'http://localhost:8080/?tournament=$tId';
+  }
+
+  /// Generates a shareable URL directly linking to this tournament's spectator live stream.
+  String getShareableSpectatorUrl([String? tournamentId]) {
+    final tId = tournamentId ?? _activeTournamentId;
+    if (kIsWeb) {
+      try {
+        final origin = Uri.base.origin;
+        return '$origin/?tournament=$tId&mode=spectator';
+      } catch (_) {}
+    }
+    return 'http://localhost:8080/?tournament=$tId&mode=spectator';
+  }
+
+  // --- SAVE HELPERS ---
+  Future<void> _saveTournamentsListToPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final String encoded = json.encode(_tournaments.map((t) => t.toMap()).toList());
+      await prefs.setString(_tournamentsListKey, encoded);
+      // Also update legacy single-tournament key with active tournament for backwards safety
+      await prefs.setString(_legacyTournamentKey, tournament.toJson());
+    } catch (e) {
+      debugPrint('Error saving tournaments list: $e');
+    }
+  }
+
+  Future<void> _saveCurrentTournamentData() async {
+    await _savePlayersToPrefs();
+    await _saveTeamsToPrefs();
+    await _saveUnsoldToPrefs();
+    await _saveExcludedToPrefs();
+    await _saveDisplaySettingsToPrefs();
+  }
+
+  Future<void> _savePlayersToPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final String encoded = json.encode(_players.map((p) => p.toMap()).toList());
+      await prefs.setString(_playersKeyFor(_activeTournamentId), encoded);
+      // Legacy key mirror for backwards compatibility if default tournament
+      if (_activeTournamentId == 'default_tournament') {
+        await prefs.setString(_legacyStorageKey, encoded);
+      }
+    } catch (e) {
+      debugPrint('Error saving players: $e');
+    }
+  }
+
+  Future<void> _saveTeamsToPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final String encoded = json.encode(_teams.map((t) => t.toMap()).toList());
+      await prefs.setString(_teamsKeyFor(_activeTournamentId), encoded);
+      if (_activeTournamentId == 'default_tournament') {
+        await prefs.setString(_legacyTeamsKey, encoded);
+      }
+    } catch (e) {
+      debugPrint('Error saving teams: $e');
+    }
+  }
+
+  Future<void> _saveUnsoldToPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_unsoldKeyFor(_activeTournamentId), _unsoldPlayerIds);
+      if (_activeTournamentId == 'default_tournament') {
+        await prefs.setStringList(_legacyUnsoldKey, _unsoldPlayerIds);
+      }
+    } catch (e) {
+      debugPrint('Error saving unsold players: $e');
+    }
+  }
+
+  Future<void> _saveExcludedToPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_excludedKeyFor(_activeTournamentId), _excludedPlayerIds);
+      if (_activeTournamentId == 'default_tournament') {
+        await prefs.setStringList(_legacyExcludedKey, _excludedPlayerIds);
+      }
+    } catch (e) {
+      debugPrint('Error saving excluded players: $e');
+    }
+  }
+
+  Future<void> _saveDisplaySettingsToPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_displaySettingsKeyFor(_activeTournamentId), _displaySettings.toJson());
+      if (_activeTournamentId == 'default_tournament') {
+        await prefs.setString(_legacyDisplaySettingsKey, _displaySettings.toJson());
+      }
+    } catch (e) {
+      debugPrint('Error saving display settings: $e');
     }
   }
 
@@ -205,9 +528,6 @@ class PlayerStorageService extends ChangeNotifier {
     return _unsoldPlayerIds.contains(playerId);
   }
 
-  /// Automatically derives the remaining available players pool.
-  /// Excludes players that are unselected/excluded from auction, sold, or marked unsold.
-  /// Any newly registered player is instantly available in the wheel!
   List<Player> getAvailableAuctionPlayers({PlayingCategory? category}) {
     return _players.where((p) {
       if (isPlayerExcludedFromAuction(p.id)) return false;
@@ -249,11 +569,9 @@ class PlayerStorageService extends ChangeNotifier {
     try {
       final teamIndex = _teams.indexWhere((t) => t.id == teamId);
       if (teamIndex != -1) {
-        // Remove if previously marked unsold
         _unsoldPlayerIds.remove(player.id);
 
         final team = _teams[teamIndex];
-        // Add to team's bought list
         final updatedBought = List<BoughtPlayerInfo>.from(team.boughtPlayers)
           ..add(BoughtPlayerInfo(player: player, bidAmount: bidPrice));
 
@@ -271,8 +589,6 @@ class PlayerStorageService extends ChangeNotifier {
     }
   }
 
-  /// Undo a player's sale: removes player from the buying team,
-  /// restores the team's purse/balance, and returns player to the auction pool.
   Future<bool> undoPlayerSale(String playerId) async {
     try {
       bool found = false;
@@ -300,7 +616,6 @@ class PlayerStorageService extends ChangeNotifier {
     }
   }
 
-  /// Returns all sold players across all teams alongside their buying team and winning bid
   List<({Player player, AuctionTeam team, double bidAmount})> getAllSoldPlayersWithTeam() {
     final list = <({Player player, AuctionTeam team, double bidAmount})>[];
     for (var team in _teams) {
@@ -331,7 +646,7 @@ class PlayerStorageService extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- AUCTION INCLUSION / EXCLUSION (SELECT / UNSELECT PLAYERS) ---
+  // --- AUCTION INCLUSION / EXCLUSION ---
   bool isPlayerExcludedFromAuction(String playerId) {
     return _excludedPlayerIds.contains(playerId);
   }
@@ -390,24 +705,7 @@ class PlayerStorageService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _saveExcludedToPrefs() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_excludedKey, _excludedPlayerIds);
-    } catch (e) {
-      debugPrint('Error saving excluded players: $e');
-    }
-  }
-
-  Future<void> _saveDisplaySettingsToPrefs() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_displaySettingsKey, _displaySettings.toJson());
-    } catch (e) {
-      debugPrint('Error saving display settings: $e');
-    }
-  }
-
+  // --- TEAM MANAGEMENT ---
   Future<void> addAuctionTeam({
     required String name,
     String? logoBase64,
@@ -473,48 +771,7 @@ class PlayerStorageService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _saveTeamsToPrefs() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final String encoded = json.encode(_teams.map((t) => t.toMap()).toList());
-      await prefs.setString(_teamsKey, encoded);
-    } catch (e) {
-      debugPrint('Error saving teams to prefs: $e');
-    }
-  }
-
-  Future<void> _saveUnsoldToPrefs() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_unsoldKey, _unsoldPlayerIds);
-    } catch (e) {
-      debugPrint('Error saving unsold to prefs: $e');
-    }
-  }
-
-  // --- Tournament Management ---
-  Future<bool> updateTournament(TournamentInfo info) async {
-    try {
-      _tournament = info;
-      await _saveTournamentToPrefs();
-      notifyListeners();
-      return true;
-    } catch (e) {
-      debugPrint('Error updating tournament: $e');
-      return false;
-    }
-  }
-
-  Future<void> _saveTournamentToPrefs() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_tournamentKey, _tournament.toJson());
-    } catch (e) {
-      debugPrint('Error saving tournament info: $e');
-    }
-  }
-
-  // --- Player Management ---
+  // --- PLAYER MANAGEMENT ---
   int getPlayerSlNo(Player player) {
     final chronological = List<Player>.from(_players);
     chronological.sort((a, b) => a.registeredAt.compareTo(b.registeredAt));
@@ -585,30 +842,18 @@ class PlayerStorageService extends ChangeNotifier {
 
   Future<void> resetToSampleData() async {
     _players = _getInitialSamplePlayers();
-    _tournament = TournamentInfo.defaultTournament();
     _teams = AuctionTeam.defaultTeams();
     _unsoldPlayerIds.clear();
     await _savePlayersToPrefs();
-    await _saveTournamentToPrefs();
     await _saveTeamsToPrefs();
     await _saveUnsoldToPrefs();
     notifyListeners();
   }
 
-  Future<void> _savePlayersToPrefs() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final String encoded = json.encode(_players.map((p) => p.toMap()).toList());
-      await prefs.setString(_storageKey, encoded);
-    } catch (e) {
-      debugPrint('Error saving players to SharedPreferences: $e');
-    }
-  }
-
   // --- GOOGLE DATABASE CLOUD SYNC ---
   Future<bool> pushToCloud() async {
     final payload = CloudAuctionPayload(
-      tournament: _tournament,
+      tournament: tournament,
       players: _players,
       teams: _teams,
       unsoldPlayerIds: _unsoldPlayerIds,
@@ -620,17 +865,13 @@ class PlayerStorageService extends ChangeNotifier {
   Future<bool> pullFromCloud({String? customUrl, String? customRoom}) async {
     final payload = await cloudService.pullAuctionData(customUrl: customUrl, customRoom: customRoom);
     if (payload != null) {
-      _tournament = payload.tournament;
+      await updateTournament(payload.tournament);
       _players = payload.players;
       _teams = payload.teams;
       _unsoldPlayerIds = payload.unsoldPlayerIds;
       _excludedPlayerIds = payload.excludedPlayerIds;
 
-      await _saveTournamentToPrefs();
-      await _savePlayersToPrefs();
-      await _saveTeamsToPrefs();
-      await _saveUnsoldToPrefs();
-      await _saveExcludedToPrefs();
+      await _saveCurrentTournamentData();
       notifyListeners();
       return true;
     }
