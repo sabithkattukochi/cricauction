@@ -157,7 +157,7 @@ class PlayerIdCardDialog extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(player.category.materialIcon, size: 13, color: categoryColor.shade900),
+                                  Text(player.category.icon, style: const TextStyle(fontSize: 12)),
                                   const SizedBox(width: 4),
                                   Text(
                                     player.category.label.toUpperCase(),

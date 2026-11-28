@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 enum PlayingCategory {
-  batter('Batter', 'BAT', Icons.sports_cricket, 'BAT', Colors.teal),
-  bowler('Bowler', 'BOWL', Icons.sports_baseball, 'BOWL', Colors.deepOrange),
-  allrounder('Allrounder', 'ALL', Icons.bolt_rounded, 'ALL', Colors.indigo),
-  wk('WK', 'WK', Icons.sports_handball_rounded, 'WK', Colors.amber),
-  fielder('Fielder', 'FLD', Icons.gps_fixed_rounded, 'FLD', Colors.blueGrey);
+  batter('Batter', '🏏', Icons.sports_cricket, 'BAT', Colors.teal),
+  bowler('Bowler', '🎳', Icons.sports_baseball, 'BOWL', Colors.deepOrange),
+  allrounder('Allrounder', '⚡', Icons.bolt_rounded, 'ALL', Colors.indigo),
+  wk('WK', '🧤', Icons.sports_handball_rounded, 'WK', Colors.amber),
+  fielder('Fielder', '🎯', Icons.gps_fixed_rounded, 'FLD', Colors.blueGrey);
 
   final String label;
   final String icon;

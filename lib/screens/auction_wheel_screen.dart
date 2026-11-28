@@ -417,7 +417,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(player.category.materialIcon, size: 14, color: Colors.white),
+                            Text(player.category.icon, style: const TextStyle(fontSize: 14)),
                             const SizedBox(width: 4),
                             Text(
                               player.category.label.toUpperCase(),
@@ -786,7 +786,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Icon(player.category.materialIcon, size: 12, color: player.category.color.shade900),
+                                        Text(player.category.icon, style: const TextStyle(fontSize: 12)),
                                         const SizedBox(width: 4),
                                         Text(
                                           player.category.label,
@@ -2593,7 +2593,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                 ...team.boughtPlayers.map((bp) {
                                   return ListTile(
                                     dense: true,
-                                    leading: Icon(bp.player.category.materialIcon, size: 20, color: bp.player.category.color.shade800),
+                                    leading: Text(bp.player.category.icon, style: const TextStyle(fontSize: 22)),
                                     title: Text(bp.player.name, style: const TextStyle(fontWeight: FontWeight.bold)),
                                     subtitle: Text('${bp.player.category.label} • #${bp.player.jerseyNumber} • ${bp.player.place}'),
                                     trailing: Text(
@@ -3716,7 +3716,7 @@ class AuctionWheelPainter extends CustomPainter {
           labelText = '#${slNo.toString().padLeft(2, '0')} (#${player.jerseyNumber})';
           break;
         case WheelLabelStyle.roleAndName:
-          labelText = '${player.category.shortCode} • ${player.name.trim().split(' ').first}';
+          labelText = '${player.category.icon} ${player.name.trim().split(' ').first}';
           break;
       }
 
@@ -4085,7 +4085,7 @@ class _ManualPlayerSelectionModalState extends State<_ManualPlayerSelectionModal
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(p.category.materialIcon, size: 12, color: p.category.color.shade900),
+                                    Text(p.category.icon, style: const TextStyle(fontSize: 12)),
                                     const SizedBox(width: 4),
                                     Text(
                                       p.category.label,
@@ -4545,7 +4545,7 @@ class _FullScreenPlayerProfileViewState extends State<_FullScreenPlayerProfileVi
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(player.category.materialIcon, size: 14, color: Colors.white),
+                                Text(player.category.icon, style: const TextStyle(fontSize: 14)),
                                 const SizedBox(width: 4),
                                 Text(
                                   player.category.label.toUpperCase(),

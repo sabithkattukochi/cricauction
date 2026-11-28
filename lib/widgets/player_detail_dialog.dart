@@ -117,7 +117,7 @@ class PlayerDetailDialog extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(player.category.materialIcon, size: 14, color: Colors.white),
+                          Text(player.category.icon, style: const TextStyle(fontSize: 14)),
                           const SizedBox(width: 6),
                           Text(
                             player.category.label.toUpperCase(),

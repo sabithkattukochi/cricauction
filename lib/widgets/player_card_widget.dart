@@ -363,7 +363,7 @@ class PlayerCardWidget extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(category.materialIcon, size: 13, color: category.color.shade800),
+          Text(category.icon, style: const TextStyle(fontSize: 12)),
           const SizedBox(width: 4),
           Text(
             category.label,

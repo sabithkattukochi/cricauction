@@ -417,10 +417,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     _buildHeroHeader(isEditing),
                     const SizedBox(height: 20),
 
-                    // Interactive Live Jersey Preview Card
-                    _buildLiveJerseySection(),
-                    const SizedBox(height: 24),
-
                     // Section 1: Player Photo Upload
                     _buildPhotoUploadSection(),
                     const SizedBox(height: 24),
@@ -1003,10 +999,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              category.materialIcon,
-              size: 22,
-              color: isSelected ? Colors.white : color.shade800,
+            Text(
+              category.icon,
+              style: const TextStyle(fontSize: 22),
             ),
             const SizedBox(width: 8),
             Text(

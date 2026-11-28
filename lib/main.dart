@@ -39,6 +39,11 @@ class CricketTournamentApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
+        fontFamilyFallback: const [
+          'Noto Color Emoji',
+          'Segoe UI Emoji',
+          'Apple Color Emoji',
+        ],
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF0F5A38), // Classic Cricket Green
           primary: const Color(0xFF0F5A38),

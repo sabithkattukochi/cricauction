@@ -2,13 +2,25 @@ import 'dart:io';
 
 void main() async {
   final port = 8080;
+  final scriptFile = File(Platform.script.toFilePath());
+  final scriptDir = scriptFile.parent;
+  final projectDir = scriptDir.path.endsWith('tool') ? scriptDir.parent : scriptDir;
+  final webDirPath = '${projectDir.path}/build/web';
+  final webDir = Directory(webDirPath);
+
+  if (!await webDir.exists()) {
+    print('ERROR: Web build directory not found at $webDirPath');
+    exit(1);
+  }
+
+  print('Serving web build from: ${webDir.absolute.path}');
   final server = await HttpServer.bind(InternetAddress.anyIPv4, port);
   print('HTTP Server listening on http://localhost:$port');
 
   await for (HttpRequest request in server) {
     try {
       request.response.headers.add('Access-Control-Allow-Origin', '*');
-      request.response.headers.add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      request.response.headers.add('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
       request.response.headers.add('Access-Control-Allow-Headers', '*');
 
       if (request.method == 'OPTIONS') {
@@ -23,14 +35,24 @@ void main() async {
       }
 
       var cleanPath = path.startsWith('/') ? path.substring(1) : path;
-      var file = File('build/web/$cleanPath');
+      var file = File('$webDirPath/$cleanPath');
 
       if (!await file.exists()) {
-        // Fallback for Flutter SPA routing or font location variance
+        // Handle flutter_service_worker.js
+        if (cleanPath.startsWith('flutter_service_worker.js')) {
+          request.response.headers.contentType = ContentType('application', 'javascript');
+          if (request.method != 'HEAD') {
+            request.response.write('// No-op service worker\nself.addEventListener("install", () => self.skipWaiting());');
+          }
+          await request.response.close();
+          continue;
+        }
+
+        // Font location fallback
         if (cleanPath.endsWith('.otf') || cleanPath.endsWith('.ttf')) {
           var fontName = cleanPath.split('/').last;
-          var altFont1 = File('build/web/assets/fonts/$fontName');
-          var altFont2 = File('build/web/fonts/$fontName');
+          var altFont1 = File('$webDirPath/assets/fonts/$fontName');
+          var altFont2 = File('$webDirPath/fonts/$fontName');
           if (await altFont1.exists()) {
             file = altFont1;
           } else if (await altFont2.exists()) {
@@ -80,12 +102,29 @@ void main() async {
             request.response.headers.set('Content-Type', 'application/wasm');
             break;
         }
-        await file.openRead().pipe(request.response);
+
+        if (request.method == 'HEAD') {
+          request.response.statusCode = HttpStatus.ok;
+          await request.response.close();
+        } else {
+          await file.openRead().pipe(request.response);
+        }
       } else {
-        // Fallback to index.html for Single Page Application
-        final indexFile = File('build/web/index.html');
-        request.response.headers.contentType = ContentType.html;
-        await indexFile.openRead().pipe(request.response);
+        // Navigation route SPA fallback vs missing asset 404
+        final hasExtension = cleanPath.contains('.') && !cleanPath.endsWith('.html');
+        if (hasExtension) {
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+        } else {
+          final indexFile = File('$webDirPath/index.html');
+          request.response.headers.contentType = ContentType.html;
+          if (request.method == 'HEAD') {
+            request.response.statusCode = HttpStatus.ok;
+            await request.response.close();
+          } else {
+            await indexFile.openRead().pipe(request.response);
+          }
+        }
       }
     } catch (e) {
       print('Error serving request: $e');

@@ -411,7 +411,7 @@ class TeamSquadBannerWidget extends StatelessWidget {
                     border: Border.all(color: player.category.color.withValues(alpha: 0.6), width: 1),
                   ),
                   child: Text(
-                    player.category.label.toUpperCase(),
+                    '${player.category.icon} ${player.category.label.toUpperCase()}',
                     style: TextStyle(
                       color: isDark ? player.category.color.shade200 : player.category.color.shade800,
                       fontSize: 9.5,
@@ -525,7 +525,7 @@ class TeamSquadBannerWidget extends StatelessWidget {
         border: Border.all(color: player.category.color, width: 1.5),
       ),
       child: Center(
-        child: Icon(player.category.materialIcon, size: size * 0.5, color: player.category.color),
+        child: Text(player.category.icon, style: TextStyle(fontSize: size * 0.45)),
       ),
     );
   }
