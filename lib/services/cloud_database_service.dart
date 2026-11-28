@@ -89,16 +89,44 @@ class CloudAuctionPayload {
   }
 
   factory CloudAuctionPayload.fromMap(Map<String, dynamic> map) {
+    List<Player> parsedPlayers = [];
+    if (map['players'] != null) {
+      if (map['players'] is List) {
+        parsedPlayers = (map['players'] as List)
+            .whereType<Map>()
+            .map((p) => Player.fromMap(Map<String, dynamic>.from(p)))
+            .toList();
+      } else if (map['players'] is Map) {
+        parsedPlayers = (map['players'] as Map)
+            .values
+            .whereType<Map>()
+            .map((p) => Player.fromMap(Map<String, dynamic>.from(p)))
+            .toList();
+      }
+    }
+
+    List<AuctionTeam> parsedTeams = AuctionTeam.defaultTeams();
+    if (map['teams'] != null) {
+      if (map['teams'] is List) {
+        parsedTeams = (map['teams'] as List)
+            .whereType<Map>()
+            .map((t) => AuctionTeam.fromMap(Map<String, dynamic>.from(t)))
+            .toList();
+      } else if (map['teams'] is Map) {
+        parsedTeams = (map['teams'] as Map)
+            .values
+            .whereType<Map>()
+            .map((t) => AuctionTeam.fromMap(Map<String, dynamic>.from(t)))
+            .toList();
+      }
+    }
+
     return CloudAuctionPayload(
       tournament: map['tournament'] != null
           ? TournamentInfo.fromMap(Map<String, dynamic>.from(map['tournament']))
           : TournamentInfo.defaultTournament(),
-      players: map['players'] != null
-          ? (map['players'] as List).map((p) => Player.fromMap(Map<String, dynamic>.from(p))).toList()
-          : [],
-      teams: map['teams'] != null
-          ? (map['teams'] as List).map((t) => AuctionTeam.fromMap(Map<String, dynamic>.from(t))).toList()
-          : AuctionTeam.defaultTeams(),
+      players: parsedPlayers,
+      teams: parsedTeams,
       unsoldPlayerIds: map['unsoldPlayerIds'] != null ? List<String>.from(map['unsoldPlayerIds']) : [],
       excludedPlayerIds: map['excludedPlayerIds'] != null ? List<String>.from(map['excludedPlayerIds']) : [],
       updatedAt: map['updatedAt'] != null ? DateTime.tryParse(map['updatedAt']) ?? DateTime.now() : DateTime.now(),
@@ -272,12 +300,38 @@ class CloudDatabaseService extends ChangeNotifier {
     }
   }
 
+  /// Uploads or updates an individual player in the cloud database immediately
+  Future<bool> registerPlayerOnline(Player player) async {
+    if (!_config.isConfigured) return false;
+    try {
+      final endpoint = _normalizeFirebaseEndpoint(_config.databaseUrl, _config.tournamentRoomId);
+      final baseUrl = endpoint.endsWith('.json') ? endpoint.substring(0, endpoint.length - 5) : endpoint;
+      final playerEndpoint = '$baseUrl/players/${player.id}.json';
+      final uri = Uri.parse(playerEndpoint);
+
+      final response = await http.put(
+        uri,
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode(player.toMap()),
+      ).timeout(const Duration(seconds: 8));
+
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      debugPrint('Error uploading registered player online: $e');
+      return false;
+    }
+  }
+
   /// Generates the public shareable link for spectators
   String getPublicSpectatorUrl({String? currentOrigin}) {
     final base = (currentOrigin != null && currentOrigin.isNotEmpty)
         ? currentOrigin
         : (kIsWeb ? Uri.base.origin : 'http://localhost:8080');
     final room = _config.tournamentRoomId;
+    if (_config.isConfigured) {
+      final dbEncoded = Uri.encodeComponent(_config.databaseUrl);
+      return '$base/?mode=spectator&room=$room&db=$dbEncoded';
+    }
     return '$base/?mode=spectator&room=$room';
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -107,6 +108,7 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
   int _currentIndex = 0;
   bool _isSpectatorMode = false;
   final PlayerStorageService _storageService = PlayerStorageService();
+  Timer? _liveSyncTimer;
 
   @override
   void initState() {
@@ -120,6 +122,24 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
       _isSpectatorMode = _checkUrlForSpectator();
     }
     _checkUrlForTournament();
+    _startLiveSyncTimer();
+  }
+
+  void _startLiveSyncTimer() {
+    _liveSyncTimer?.cancel();
+    // Periodically fetch live auction & squad data from Google Database
+    _liveSyncTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted) return;
+      if (_storageService.cloudService.config.isConfigured && !_storageService.cloudService.isSyncing) {
+        _storageService.pullFromCloud();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _liveSyncTimer?.cancel();
+    super.dispose();
   }
 
   void _checkUrlForTournament() {
@@ -129,6 +149,24 @@ class _MainTournamentHomeState extends State<MainTournamentHome> {
         final tId = query['tournament'] ?? query['t'];
         if (tId != null && tId.isNotEmpty) {
           _storageService.switchTournament(tId);
+        }
+
+        // Auto-configure cloud sync from URL query parameters (db and room)
+        final dbUrl = query['db'];
+        final room = query['room'];
+        if (dbUrl != null && dbUrl.isNotEmpty) {
+          final targetRoom = (room != null && room.isNotEmpty) ? room : (tId ?? 'cricket_auction_live');
+          _storageService.cloudService.saveConfig(
+            _storageService.cloudService.config.copyWith(
+              databaseUrl: dbUrl,
+              tournamentRoomId: targetRoom,
+              autoSyncEnabled: true,
+            ),
+          ).then((_) {
+            _storageService.pullFromCloud();
+          });
+        } else if (_storageService.cloudService.config.isConfigured) {
+          _storageService.pullFromCloud();
         }
       }
     } catch (e) {

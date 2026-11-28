@@ -367,25 +367,37 @@ class PlayerStorageService extends ChangeNotifier {
   /// Generates a shareable URL directly linking to this tournament's registration form.
   String getShareableRegistrationUrl([String? tournamentId]) {
     final tId = tournamentId ?? _activeTournamentId;
+    String base = 'http://localhost:8080';
     if (kIsWeb) {
       try {
-        final origin = Uri.base.origin;
-        return '$origin/?tournament=$tId';
+        base = Uri.base.origin;
       } catch (_) {}
     }
-    return 'http://localhost:8080/?tournament=$tId';
+    var url = '$base/?tournament=$tId';
+    if (cloudService.config.isConfigured) {
+      final dbEnc = Uri.encodeComponent(cloudService.config.databaseUrl);
+      final roomEnc = Uri.encodeComponent(cloudService.config.tournamentRoomId);
+      url += '&db=$dbEnc&room=$roomEnc';
+    }
+    return url;
   }
 
   /// Generates a shareable URL directly linking to this tournament's spectator live stream.
   String getShareableSpectatorUrl([String? tournamentId]) {
     final tId = tournamentId ?? _activeTournamentId;
+    String base = 'http://localhost:8080';
     if (kIsWeb) {
       try {
-        final origin = Uri.base.origin;
-        return '$origin/?tournament=$tId&mode=spectator';
+        base = Uri.base.origin;
       } catch (_) {}
     }
-    return 'http://localhost:8080/?tournament=$tId&mode=spectator';
+    var url = '$base/?tournament=$tId&mode=spectator';
+    if (cloudService.config.isConfigured) {
+      final dbEnc = Uri.encodeComponent(cloudService.config.databaseUrl);
+      final roomEnc = Uri.encodeComponent(cloudService.config.tournamentRoomId);
+      url += '&db=$dbEnc&room=$roomEnc';
+    }
+    return url;
   }
 
   // --- SAVE HELPERS ---
@@ -431,6 +443,7 @@ class PlayerStorageService extends ChangeNotifier {
       if (_activeTournamentId == 'default_tournament') {
         await prefs.setString(_legacyTeamsKey, encoded);
       }
+      _triggerAutoSyncIfEnabled();
     } catch (e) {
       debugPrint('Error saving teams: $e');
     }
@@ -443,6 +456,7 @@ class PlayerStorageService extends ChangeNotifier {
       if (_activeTournamentId == 'default_tournament') {
         await prefs.setStringList(_legacyUnsoldKey, _unsoldPlayerIds);
       }
+      _triggerAutoSyncIfEnabled();
     } catch (e) {
       debugPrint('Error saving unsold players: $e');
     }
@@ -878,6 +892,10 @@ class PlayerStorageService extends ChangeNotifier {
       _players.add(player);
       await _savePlayersToPrefs();
       notifyListeners();
+      if (cloudService.config.isConfigured) {
+        cloudService.registerPlayerOnline(player);
+        _triggerAutoSyncIfEnabled();
+      }
       return true;
     } catch (e) {
       debugPrint('Error adding player: $e');
@@ -892,6 +910,10 @@ class PlayerStorageService extends ChangeNotifier {
         _players[index] = player;
         await _savePlayersToPrefs();
         notifyListeners();
+        if (cloudService.config.isConfigured) {
+          cloudService.registerPlayerOnline(player);
+          _triggerAutoSyncIfEnabled();
+        }
         return true;
       }
       return false;
@@ -959,13 +981,23 @@ class PlayerStorageService extends ChangeNotifier {
   Future<bool> pullFromCloud({String? customUrl, String? customRoom}) async {
     final payload = await cloudService.pullAuctionData(customUrl: customUrl, customRoom: customRoom);
     if (payload != null) {
-      await updateTournament(payload.tournament);
-      _players = payload.players;
-      _teams = payload.teams;
-      _unsoldPlayerIds = payload.unsoldPlayerIds;
-      _excludedPlayerIds = payload.excludedPlayerIds;
+      // 1. Merge online players so new registrations are absorbed safely
+      final existingMap = {for (var p in _players) p.id: p};
+      for (final cp in payload.players) {
+        existingMap[cp.id] = cp;
+      }
+      _players = existingMap.values.toList();
+      await _savePlayersToPrefs();
 
-      await _saveCurrentTournamentData();
+      // 2. Synchronize teams, unsold pool and tournament state
+      if (!isAdminLoggedIn) {
+        await updateTournament(payload.tournament);
+        _teams = payload.teams;
+        _unsoldPlayerIds = payload.unsoldPlayerIds;
+        _excludedPlayerIds = payload.excludedPlayerIds;
+        await _saveCurrentTournamentData();
+      }
+
       notifyListeners();
       return true;
     }

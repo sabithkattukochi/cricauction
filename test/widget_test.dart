@@ -337,6 +337,18 @@ void main() {
       expect(fromMap.teams.length, payload.teams.length);
       expect(fromMap.unsoldPlayerIds, ['p1']);
       expect(fromMap.excludedPlayerIds, ['p2']);
+
+      // Test map-based players decoding (Firebase Map dictionary format)
+      final mapFormatPayload = {
+        'tournament': payload.tournament.toMap(),
+        'players': {
+          'p1': {'id': 'p1', 'name': 'Player 1', 'category': 'batter', 'place': 'City', 'phone': '9876543210', 'jerseyNumber': 10, 'registeredAt': DateTime.now().toIso8601String()},
+        },
+        'teams': payload.teams.map((t) => t.toMap()).toList(),
+      };
+      final fromFirebaseMap = CloudAuctionPayload.fromMap(mapFormatPayload);
+      expect(fromFirebaseMap.players.length, 1);
+      expect(fromFirebaseMap.players.first.name, 'Player 1');
     });
   });
 
