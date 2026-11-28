@@ -76,6 +76,17 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
   }
 
   void _spinTheWheel() {
+    if (widget.isSpectator) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Spectator Mode: Spinning is disabled. Only the tournament administrator can spin the wheel.'),
+          backgroundColor: Colors.blueGrey,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     final availablePlayers = _getActivePool();
 
     if (availablePlayers.isEmpty) {
@@ -175,6 +186,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
         builder: (ctx) => _FullScreenPlayerProfileView(
           player: player,
           storage: widget.storage,
+          isSpectator: widget.isSpectator,
           onStartBidding: () {
             Navigator.of(ctx).pop();
             _showAuctionBiddingDialog(player);
@@ -594,6 +606,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
 
   // --- MANUAL PLAYER SELECTION MODAL ---
   void _showManualPlayerSelectionSheet() {
+    if (widget.isSpectator) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -611,6 +624,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
   }
 
   void _onPlayerSelectedManually(Player player) async {
+    if (widget.isSpectator) return;
     // If player was unselected / excluded, include them back to pool
     if (widget.storage.isPlayerExcludedFromAuction(player.id)) {
       await widget.storage.setPlayerAuctionInclusion(player.id, true);
@@ -650,6 +664,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
 
   // --- AUCTION BIDDING DIALOG ---
   void _showAuctionBiddingDialog(Player player) {
+    if (widget.isSpectator) return;
     final slNo = widget.storage.getPlayerSlNo(player);
     final teams = widget.storage.teams;
 
@@ -1421,13 +1436,14 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                     ),
                                     Column(
                                       children: [
-                                        OutlinedButton.icon(
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor: Colors.red.shade700,
-                                            side: BorderSide(color: Colors.red.shade300),
-                                            visualDensity: VisualDensity.compact,
-                                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                                          ),
+                                        if (!widget.isSpectator)
+                                          OutlinedButton.icon(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: Colors.red.shade700,
+                                              side: BorderSide(color: Colors.red.shade300),
+                                              visualDensity: VisualDensity.compact,
+                                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                                            ),
                                           icon: const Icon(Icons.undo_rounded, size: 14),
                                           label: const Text('Undo', style: TextStyle(fontSize: 11)),
                                           onPressed: () async {
@@ -1549,7 +1565,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                         ),
                         Row(
                           children: [
-                            if (unsoldList.isNotEmpty)
+                            if (unsoldList.isNotEmpty && !widget.isSpectator)
                               ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF0F5A38),
@@ -1648,36 +1664,49 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                     ),
                                     Row(
                                       children: [
-                                        OutlinedButton(
-                                          style: OutlinedButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
-                                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                                        if (!widget.isSpectator) ...[
+                                          OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              visualDensity: VisualDensity.compact,
+                                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                                            ),
+                                            onPressed: () async {
+                                              await widget.storage.reEnterPlayerToPool(p.id);
+                                              setSheetState(() {});
+                                              if (context.mounted) {
+                                                ScaffoldMessenger.of(context).showSnackBar(
+                                                  SnackBar(content: Text('${p.name} returned to the wheel pool!')),
+                                                );
+                                              }
+                                            },
+                                            child: const Text('To Wheel', style: TextStyle(fontSize: 11)),
                                           ),
-                                          onPressed: () async {
-                                            await widget.storage.reEnterPlayerToPool(p.id);
-                                            setSheetState(() {});
-                                            if (context.mounted) {
-                                              ScaffoldMessenger.of(context).showSnackBar(
-                                                SnackBar(content: Text('${p.name} returned to the wheel pool!')),
-                                              );
-                                            }
-                                          },
-                                          child: const Text('To Wheel', style: TextStyle(fontSize: 11)),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        ElevatedButton(
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: const Color(0xFF0F5A38),
-                                            foregroundColor: Colors.white,
-                                            visualDensity: VisualDensity.compact,
-                                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                                          const SizedBox(width: 6),
+                                          ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: const Color(0xFF0F5A38),
+                                              foregroundColor: Colors.white,
+                                              visualDensity: VisualDensity.compact,
+                                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                                            ),
+                                            onPressed: () {
+                                              Navigator.of(context).pop();
+                                              _showAuctionBiddingDialog(p);
+                                            },
+                                            child: const Text('Auction', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                           ),
-                                          onPressed: () {
-                                            Navigator.of(context).pop();
-                                            _showAuctionBiddingDialog(p);
-                                          },
-                                          child: const Text('Auction', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                                        ),
+                                        ] else
+                                          OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: const Color(0xFF0F5A38),
+                                              visualDensity: VisualDensity.compact,
+                                            ),
+                                            onPressed: () {
+                                              Navigator.of(context).pop();
+                                              _showFullScreenPlayerProfile(p);
+                                            },
+                                            child: const Text('Profile', style: TextStyle(fontSize: 12)),
+                                          ),
                                       ],
                                     ),
                                   ],
@@ -1759,7 +1788,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                   const Divider(height: 1),
 
                   // Actions: Include All Back to Wheel
-                  if (excludedList.isNotEmpty)
+                  if (excludedList.isNotEmpty && !widget.isSpectator)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
                       child: ElevatedButton.icon(
@@ -1850,21 +1879,34 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                         ),
                                       ),
                                       const SizedBox(width: 8),
-                                      ElevatedButton.icon(
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.teal.shade700,
-                                          foregroundColor: Colors.white,
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                      if (!widget.isSpectator)
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: Colors.teal.shade700,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                          ),
+                                          icon: const Icon(Icons.add_circle_outline, size: 16),
+                                          label: const Text('Include', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                          onPressed: () async {
+                                            await widget.storage.setPlayerAuctionInclusion(player.id, true);
+                                            setSheetState(() {});
+                                            setState(() {});
+                                          },
+                                        )
+                                      else
+                                        OutlinedButton(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor: const Color(0xFF0F5A38),
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                          onPressed: () {
+                                            Navigator.of(ctx).pop();
+                                            _showFullScreenPlayerProfile(player);
+                                          },
+                                          child: const Text('Profile', style: TextStyle(fontSize: 12)),
                                         ),
-                                        icon: const Icon(Icons.add_circle_outline, size: 16),
-                                        label: const Text('Include', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                        onPressed: () async {
-                                          await widget.storage.setPlayerAuctionInclusion(player.id, true);
-                                          setSheetState(() {});
-                                          setState(() {});
-                                        },
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -1883,6 +1925,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
 
   // --- POST-SPIN DISPLAY CUSTOMIZATION SHEET ---
   void _showDisplaySettingsSheet() {
+    if (widget.isSpectator) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2207,18 +2250,31 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                     ],
                                   ),
                                 ),
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFFFFD700),
-                                    foregroundColor: Colors.black,
-                                    visualDensity: VisualDensity.compact,
+                                if (!widget.isSpectator)
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFFFD700),
+                                      foregroundColor: Colors.black,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      _onPlayerSelectedManually(p);
+                                    },
+                                    child: const Text('Pick', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                                  )
+                                else
+                                  OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFF0F5A38),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    onPressed: () {
+                                      Navigator.of(context).pop();
+                                      _showFullScreenPlayerProfile(p);
+                                    },
+                                    child: const Text('Profile', style: TextStyle(fontSize: 12)),
                                   ),
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    _onPlayerSelectedManually(p);
-                                  },
-                                  child: const Text('Pick', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                                ),
                               ],
                             ),
                           );
@@ -2239,6 +2295,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
 
   // --- CUSTOM WHEEL & POOL SETTINGS MODAL ---
   void _showWheelSettingsSheet() {
+    if (widget.isSpectator) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2487,32 +2544,40 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Team Purses & Squad Roster',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'Budgets, Max Bid & Team Management',
-                          style: TextStyle(color: Colors.grey, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F5A38),
-                            foregroundColor: Colors.white,
-                            visualDensity: VisualDensity.compact,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.isSpectator ? 'Team Purses & Squad Statistics' : 'Team Purses & Squad Roster',
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          icon: const Icon(Icons.add_rounded, size: 16),
-                          label: const Text('Add Team'),
-                          onPressed: () => _showAddOrEditTeamDialog(),
-                        ),
-                        const SizedBox(width: 8),
+                          Text(
+                            widget.isSpectator ? 'Live Budgets, Balances, Max Bids & Squad Details' : 'Budgets, Max Bid & Team Management',
+                            style: const TextStyle(color: Colors.grey, fontSize: 12),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!widget.isSpectator) ...[
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0F5A38),
+                              foregroundColor: Colors.white,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: const Text('Add Team'),
+                            onPressed: () => _showAddOrEditTeamDialog(),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         IconButton(
                           icon: const Icon(Icons.share_outlined, color: Color(0xFF0F5A38)),
                           tooltip: 'Share Summary for WhatsApp',
@@ -2536,27 +2601,31 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: Colors.grey.shade300),
                           ),
-                          child: ExpansionTile(
+                          child: Material(
+                            color: Colors.transparent,
+                            child: ExpansionTile(
                             leading: _buildTeamThumb(team.logoBase64, size: 38),
                             title: Row(
                               children: [
                                 Expanded(
                                   child: Text(team.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                                 ),
-                                // Edit Team Button
-                                IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blue),
-                                  tooltip: 'Edit Team & Logo',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _showAddOrEditTeamDialog(team: team),
-                                ),
-                                // Delete Team Button
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                  tooltip: 'Delete Team',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => _confirmDeleteTeam(team),
-                                ),
+                                if (!widget.isSpectator) ...[
+                                  // Edit Team Button
+                                  IconButton(
+                                    icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blue),
+                                    tooltip: 'Edit Team & Logo',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => _showAddOrEditTeamDialog(team: team),
+                                  ),
+                                  // Delete Team Button
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                    tooltip: 'Delete Team',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => _confirmDeleteTeam(team),
+                                  ),
+                                ],
                               ],
                             ),
                             subtitle: Text(
@@ -2604,7 +2673,8 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                 }),
                             ],
                           ),
-                        );
+                        ),
+                      );
                       }),
 
                       const SizedBox(height: 16),
@@ -2617,7 +2687,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                             'UNSOLD PLAYERS (${unsoldPlayers.length})',
                             style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.deepOrange),
                           ),
-                          if (unsoldPlayers.isNotEmpty)
+                          if (unsoldPlayers.isNotEmpty && !widget.isSpectator)
                             TextButton(
                               onPressed: () {
                                 widget.storage.reEnterAllUnsoldToPool();
@@ -2641,15 +2711,17 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                             leading: const Icon(Icons.block, color: Colors.deepOrange, size: 18),
                             title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                             subtitle: Text('${p.category.label} • ${p.place}'),
-                            trailing: TextButton(
-                              onPressed: () {
-                                widget.storage.reEnterPlayerToPool(p.id);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('${p.name} returned to the pool!')),
-                                );
-                              },
-                              child: const Text('Re-enter'),
-                            ),
+                            trailing: !widget.isSpectator
+                                ? TextButton(
+                                    onPressed: () {
+                                      widget.storage.reEnterPlayerToPool(p.id);
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('${p.name} returned to the pool!')),
+                                      );
+                                    },
+                                    child: const Text('Re-enter'),
+                                  )
+                                : null,
                           );
                         }),
                     ],
@@ -2665,6 +2737,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
 
   // --- ADD OR EDIT TEAM DIALOG (WITH TEAM LOGO UPLOAD!) ---
   void _showAddOrEditTeamDialog({AuctionTeam? team}) {
+    if (widget.isSpectator) return;
     final isEditing = team != null;
     final nameController = TextEditingController(text: team?.name ?? '');
     final purseController = TextEditingController(text: team?.totalPurse.toInt().toString() ?? '100000');
@@ -2878,6 +2951,7 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
   }
 
   void _confirmDeleteTeam(AuctionTeam team) {
+    if (widget.isSpectator) return;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -3140,6 +3214,12 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                   );
                 },
               ),
+              if (widget.isSpectator)
+                IconButton(
+                  icon: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFFFFD700)),
+                  tooltip: 'Team Purses & Stats',
+                  onPressed: _showTeamsDashboardSheet,
+                ),
               if (!widget.isSpectator) ...[
                 IconButton(
                   icon: const Icon(Icons.cloud_sync_rounded),
@@ -3307,19 +3387,20 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     children: [
-                      // Quick Settings Chip
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ActionChip(
-                          avatar: const Icon(Icons.tune_rounded, size: 14, color: Colors.black),
-                          backgroundColor: const Color(0xFFFFD700),
-                          label: Text(
-                            '${_spinDurationSeconds.toStringAsFixed(1)}s Spin • ${_wheelLabelStyle.label}',
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.black),
+                      // Quick Settings Chip (Hidden from Spectators)
+                      if (!widget.isSpectator)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ActionChip(
+                            avatar: const Icon(Icons.tune_rounded, size: 14, color: Colors.black),
+                            backgroundColor: const Color(0xFFFFD700),
+                            label: Text(
+                              '${_spinDurationSeconds.toStringAsFixed(1)}s Spin • ${_wheelLabelStyle.label}',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: Colors.black),
+                            ),
+                            onPressed: _showWheelSettingsSheet,
                           ),
-                          onPressed: _showWheelSettingsSheet,
                         ),
-                      ),
                       _buildFilterTab('All Roles (${widget.storage.getAvailableAuctionPlayers().length})', null),
                       ...PlayingCategory.values.map(
                         (cat) {
@@ -3353,16 +3434,18 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFFFD700),
-                                      foregroundColor: Colors.black,
+                                  if (!widget.isSpectator) ...[
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFFFFD700),
+                                        foregroundColor: Colors.black,
+                                      ),
+                                      icon: const Icon(Icons.tune_rounded),
+                                      label: const Text('Change Filters'),
+                                      onPressed: _showWheelSettingsSheet,
                                     ),
-                                    icon: const Icon(Icons.tune_rounded),
-                                    label: const Text('Change Filters'),
-                                    onPressed: _showWheelSettingsSheet,
-                                  ),
-                                  const SizedBox(width: 10),
+                                    const SizedBox(width: 10),
+                                  ],
                                   ElevatedButton.icon(
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: const Color(0xFF0F5A38),
@@ -3414,18 +3497,25 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                 },
                               ),
 
-                              // Center Spin Button
+                              // Center Wheel Button (Disabled in Spectator Mode)
                               GestureDetector(
-                                onTap: _isSpinning ? null : _spinTheWheel,
+                                onTap: widget.isSpectator ? null : (_isSpinning ? null : _spinTheWheel),
                                 child: Container(
                                   width: 80,
                                   height: 80,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    gradient: const LinearGradient(
-                                      colors: [Color(0xFFFFD700), Color(0xFFD48B00)],
+                                    gradient: widget.isSpectator
+                                        ? LinearGradient(
+                                            colors: [Colors.grey.shade800, Colors.grey.shade900],
+                                          )
+                                        : const LinearGradient(
+                                            colors: [Color(0xFFFFD700), Color(0xFFD48B00)],
+                                          ),
+                                    border: Border.all(
+                                      color: widget.isSpectator ? const Color(0xFFFFD700) : Colors.white,
+                                      width: 3,
                                     ),
-                                    border: Border.all(color: Colors.white, width: 3),
                                     boxShadow: [
                                       BoxShadow(
                                         color: Colors.black.withValues(alpha: 0.35),
@@ -3435,14 +3525,33 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                     ],
                                   ),
                                   child: Center(
-                                    child: Text(
-                                      _isSpinning ? 'SPINNING' : 'SPIN!',
-                                      style: const TextStyle(
-                                        color: Colors.black,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 13,
-                                        letterSpacing: 0.8,
-                                      ),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        if (widget.isSpectator) ...[
+                                          const Icon(Icons.visibility_rounded, color: Color(0xFFFFD700), size: 16),
+                                          const SizedBox(height: 2),
+                                          const Text(
+                                            'LIVE',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 12,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
+                                        ] else ...[
+                                          Text(
+                                            _isSpinning ? 'SPINNING' : 'SPIN!',
+                                            style: const TextStyle(
+                                              color: Colors.black,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 13,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -3520,66 +3629,117 @@ class _AuctionWheelScreenState extends State<AuctionWheelScreen> with SingleTick
                                 label: const Text('Full View', style: TextStyle(fontSize: 11.5)),
                                 onPressed: () => _showFullScreenPlayerProfile(_lastSelectedPlayer!),
                               ),
-                              const SizedBox(width: 6),
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFFFFD700),
-                                  foregroundColor: Colors.black,
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                              if (!widget.isSpectator) ...[
+                                const SizedBox(width: 6),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFFFFD700),
+                                    foregroundColor: Colors.black,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  ),
+                                  icon: const Icon(Icons.gavel_rounded, size: 15),
+                                  label: const Text('Bid', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11.5)),
+                                  onPressed: () => _showAuctionBiddingDialog(_lastSelectedPlayer!),
                                 ),
-                                icon: const Icon(Icons.gavel_rounded, size: 15),
-                                label: const Text('Bid', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11.5)),
-                                onPressed: () => _showAuctionBiddingDialog(_lastSelectedPlayer!),
-                              ),
+                              ],
                             ],
                           ),
                         ),
                         const SizedBox(height: 10),
                       ],
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFFFD700),
-                                foregroundColor: Colors.black,
-                                minimumSize: const Size.fromHeight(50),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                elevation: 4,
-                              ),
-                              icon: const Icon(Icons.sync_rounded, size: 22),
-                              label: Text(
-                                _isSpinning ? 'SPINNING...' : 'SPIN WHEEL (${pool.length})',
-                                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, letterSpacing: 0.5),
-                              ),
-                              onPressed: _isSpinning || pool.isEmpty ? null : _spinTheWheel,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 2,
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white.withValues(alpha: 0.16),
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size.fromHeight(50),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                  side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
+                      if (widget.isSpectator)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0F5A38),
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size.fromHeight(50),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  elevation: 3,
                                 ),
+                                icon: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFFFFD700), size: 20),
+                                label: const Text(
+                                  'TEAM PURSES & STATS',
+                                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, letterSpacing: 0.5),
+                                ),
+                                onPressed: _showTeamsDashboardSheet,
                               ),
-                              icon: const Icon(Icons.person_search_rounded, size: 20, color: Color(0xFFFFD700)),
-                              label: const Text(
-                                'MANUAL',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, letterSpacing: 0.5),
-                              ),
-                              onPressed: _showManualPlayerSelectionSheet,
                             ),
-                          ),
-                        ],
-                      ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.white.withValues(alpha: 0.16),
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size.fromHeight(50),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.groups_rounded, color: Color(0xFFFFD700), size: 20),
+                                label: const Text(
+                                  'SQUAD LISTS',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, letterSpacing: 0.5),
+                                ),
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (ctx) => TeamSquadsScreen(storage: widget.storage, isSpectator: true),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFFFD700),
+                                  foregroundColor: Colors.black,
+                                  minimumSize: const Size.fromHeight(50),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                  elevation: 4,
+                                ),
+                                icon: const Icon(Icons.sync_rounded, size: 22),
+                                label: Text(
+                                  _isSpinning ? 'SPINNING...' : 'SPIN WHEEL (${pool.length})',
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, letterSpacing: 0.5),
+                                ),
+                                onPressed: _isSpinning || pool.isEmpty ? null : _spinTheWheel,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.white.withValues(alpha: 0.16),
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size.fromHeight(50),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.person_search_rounded, size: 20, color: Color(0xFFFFD700)),
+                                label: const Text(
+                                  'MANUAL',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, letterSpacing: 0.5),
+                                ),
+                                onPressed: _showManualPlayerSelectionSheet,
+                              ),
+                            ),
+                          ],
+                        ),
                     ],
                   ),
                 ),
@@ -4288,12 +4448,14 @@ class _FullScreenPlayerProfileView extends StatefulWidget {
   final PlayerStorageService storage;
   final VoidCallback onStartBidding;
   final void Function(String base64, String name) onShowPhoto;
+  final bool isSpectator;
 
   const _FullScreenPlayerProfileView({
     required this.player,
     required this.storage,
     required this.onStartBidding,
     required this.onShowPhoto,
+    this.isSpectator = false,
   });
 
   @override
@@ -4739,22 +4901,24 @@ class _FullScreenPlayerProfileViewState extends State<_FullScreenPlayerProfileVi
         const SizedBox(height: 20),
 
         // Actions
-        ElevatedButton.icon(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFFFD700),
-            foregroundColor: Colors.black,
-            minimumSize: const Size.fromHeight(50),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            elevation: 4,
+        if (!widget.isSpectator) ...[
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFFD700),
+              foregroundColor: Colors.black,
+              minimumSize: const Size.fromHeight(50),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              elevation: 4,
+            ),
+            icon: const Icon(Icons.gavel_rounded),
+            label: const Text(
+              'Place Bid in Auction Console',
+              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.5),
+            ),
+            onPressed: widget.onStartBidding,
           ),
-          icon: const Icon(Icons.gavel_rounded),
-          label: const Text(
-            'Place Bid in Auction Console',
-            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.5),
-          ),
-          onPressed: widget.onStartBidding,
-        ),
-        const SizedBox(height: 10),
+          const SizedBox(height: 10),
+        ],
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
             foregroundColor: Colors.white,
@@ -4839,11 +5003,12 @@ class _FullScreenPlayerProfileViewState extends State<_FullScreenPlayerProfileVi
               tooltip: 'View Photo Zoomable',
               onPressed: () => widget.onShowPhoto(player.photoBase64!, player.name),
             ),
-          IconButton(
-            icon: const Icon(Icons.gavel_rounded),
-            tooltip: 'Start Bidding in Console',
-            onPressed: widget.onStartBidding,
-          ),
+          if (!widget.isSpectator)
+            IconButton(
+              icon: const Icon(Icons.gavel_rounded),
+              tooltip: 'Start Bidding in Console',
+              onPressed: widget.onStartBidding,
+            ),
         ],
       ),
       body: Stack(

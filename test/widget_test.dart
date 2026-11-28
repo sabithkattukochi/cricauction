@@ -424,6 +424,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('LIVE SPECTATOR VIEW • NON-EDITABLE AUCTION STREAM'), findsWidgets);
+
+      // Spectator Auction Wheel restrictions:
+      // Spin and Manual buttons are absent, replaced by stats buttons
+      expect(find.text('TEAM PURSES & STATS'), findsOneWidget);
+      expect(find.text('SQUAD LISTS'), findsOneWidget);
+      expect(find.text('LIVE'), findsOneWidget);
+      expect(find.text('SPIN!'), findsNothing);
+      expect(find.text('MANUAL'), findsNothing);
+
+      // Tap Team Purses & Stats to view statistics
+      await tester.tap(find.text('TEAM PURSES & STATS'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Team Purses & Squad Statistics'), findsOneWidget);
+      expect(find.text('Live Budgets, Balances, Max Bids & Squad Details'), findsOneWidget);
+      expect(find.text('Add Team'), findsNothing);
     });
 
     test('Multi-tournament management: create, switch, data isolation, and URLs', () async {

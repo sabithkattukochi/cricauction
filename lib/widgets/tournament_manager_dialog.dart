@@ -208,18 +208,20 @@ class _TournamentManagerDialogState extends State<TournamentManagerDialog> {
                       ],
                     ),
                   ),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFD700),
-                      foregroundColor: Colors.black87,
-                      visualDensity: VisualDensity.compact,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  if (widget.storage.isAdminLoggedIn) ...[
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFD700),
+                        foregroundColor: Colors.black87,
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('New Tournament', style: TextStyle(fontWeight: FontWeight.bold)),
+                      onPressed: _openCreateTournamentSheet,
                     ),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('New Tournament', style: TextStyle(fontWeight: FontWeight.bold)),
-                    onPressed: _openCreateTournamentSheet,
-                  ),
-                  const SizedBox(width: 6),
+                    const SizedBox(width: 6),
+                  ],
                   IconButton(
                     icon: const Icon(Icons.close_rounded, color: Colors.white70),
                     onPressed: () => Navigator.of(context).pop(),
@@ -459,19 +461,21 @@ class _TournamentManagerDialogState extends State<TournamentManagerDialog> {
                                 onPressed: () => _copySpectatorLink(t),
                               ),
                               const SizedBox(width: 8),
-                              // Edit button
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 20),
-                                tooltip: 'Edit Details',
-                                onPressed: () => _openEditTournamentSheet(t),
-                              ),
-                              // Delete button
-                              if (tournaments.length > 1)
+                              if (widget.storage.isAdminLoggedIn) ...[
+                                // Edit button
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.red),
-                                  tooltip: 'Delete Tournament',
-                                  onPressed: () => _confirmDeleteTournament(t),
+                                  icon: const Icon(Icons.edit_outlined, size: 20),
+                                  tooltip: 'Edit Details',
+                                  onPressed: () => _openEditTournamentSheet(t),
                                 ),
+                                // Delete button
+                                if (tournaments.length > 1)
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.red),
+                                    tooltip: 'Delete Tournament',
+                                    onPressed: () => _confirmDeleteTournament(t),
+                                  ),
+                              ],
                             ],
                           ),
                         ],
